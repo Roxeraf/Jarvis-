@@ -1,0 +1,13 @@
+name: jarvis
+version: 0.1.0
+description: Lets Hermes start, follow, steer and cancel durable JARVIS development jobs.
+author: JARVIS
+requires_env:
+  - JARVIS_TOOL_TOKEN
+  - JARVIS_GATEWAY_URL
+provides_tools:
+  - jarvis_cancel_job
+  - jarvis_job_status
+  - jarvis_list_projects
+  - jarvis_start_job
+  - jarvis_steer_job

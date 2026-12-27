@@ -1,0 +1,50 @@
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "JARVIS: a thin gateway, job ledger and client on top of Hermes Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.32,<1",
+  "httpx>=0.28,<1",
+  "websockets>=14,<17",
+  "msgpack>=1.1,<2",
+  "psutil>=6,<8",
+]
+
+[project.scripts]
+jarvis = "jarvis.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.25", "playwright>=1.49", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jarvis"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"integrations/hermes" = "jarvis/hermes_assets"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+  "hermes: needs a real Hermes Agent install (set JARVIS_TEST_HERMES to its executable)",
+  "browser: drives the web client with Playwright Chromium",
+]
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "ASYNC", "S6"]
+ignore = ["E501", "ASYNC110", "ASYNC240", "S603", "S607", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "ASYNC"]

@@ -1,0 +1,62 @@
+"""The small interface that every implementation and review worker follows."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from ..process import Child
+
+
+@dataclass
+class WorkerRun:
+    job_id: str
+    cwd: Path
+    prompt: str
+    limit_seconds: float
+    test_command: tuple[str, ...]
+    on_start: Callable[[Child], None]
+    progress: Callable[[str, dict], None]
+    take_steers: Callable[[], list[dict]]
+    steer_delivered: Callable[[int], None]
+    resume: str | None = None
+
+
+@dataclass
+class WorkerResult:
+    """What a worker says about itself. It is recorded, but it never decides whether a job succeeded."""
+
+    ok: bool
+    summary: str
+    log: str
+    session: str | None = None
+    error: str | None = None
+    meta: dict = field(default_factory=dict)
+
+
+@dataclass
+class Review:
+    verdict: str  # approve | request_changes | unavailable
+    summary: str
+    log: str
+    meta: dict = field(default_factory=dict)
+
+
+class Worker(Protocol):
+    name: str
+    simulated: bool
+
+    async def available(self) -> tuple[bool, str]: ...
+
+    async def implement(self, run: WorkerRun) -> WorkerResult: ...
+
+
+class Reviewer(Protocol):
+    name: str
+    simulated: bool
+
+    async def available(self) -> tuple[bool, str]: ...
+
+    async def review(self, run: WorkerRun) -> Review: ...

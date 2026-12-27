@@ -1,0 +1,49 @@
+# Capability map
+
+Checked on 26 December 2026 against Hermes Agent **1.1.1**, commit
+`4f19896848cf7d09d934ec99c12f1c2e6c7de6ec`, by reading its documentation and running it. The package on PyPI is
+older (0.19.0), so install Hermes from the commit.
+
+## Native in Hermes, used as it is
+
+| Need | Hermes feature | Used by JARVIS |
+| --- | --- | --- |
+| Identity | `SOUL.md` | One JARVIS identity per context |
+| Long-term memory | `memory` tool, `MEMORY.md`, `USER.md` | Yes |
+| Sessions | Persistent sessions and session search | One session per conversation |
+| Skills | Skills and the curator | Yes. Hermes can turn a validated workflow into a skill |
+| Requests | Runs API: idempotency key, status, events, stop, steer | Every message is one run |
+| Tool approvals | Runs API approvals | Shown in the client |
+| Work board | Kanban | Every job has a card |
+| Models | Provider configuration, OpenRouter and others | Chosen per context with `hermes model` |
+| Separation | One `HERMES_HOME` per installation | Private and business run as separate processes |
+| Schedules | Cron and Jobs API | Available in Hermes, not yet in the client |
+| Subagents | `delegate_task` | Not used for coding, because they do not survive a restart |
+
+## Needs an adapter, built here
+
+| Need | What was missing | Adapter |
+| --- | --- | --- |
+| Accept work while Hermes is down | The Runs API accepts only when it is running | Message store in the gateway |
+| Claude Code and Codex as workers | Hermes documents no finished path for external command-line workers | Worker adapters |
+| Proof that work is done | A Kanban card records what the worker reports | Tests on a clean clone, stored evidence |
+| Projects bound to approved repositories | No such rule | Project list in `config.toml` |
+| Several clients with limited rights | One API key has full access | One token per device, limited to contexts |
+| Reopen a client without a gap | Run events are not a lasting log | Event log with replay |
+| Phone-like conversation | `realtime_voice` is false in the API | `VoiceProvider`, simulated and Fish Duplex |
+
+## Not supported yet
+
+| Need | State |
+| --- | --- |
+| Native iPhone app | Planned. The API it needs exists. |
+| CarPlay | Planned. Needs an entitlement from Apple and a voice-first design of its own. |
+| Workers on other computers | Planned. Projects have a `node` field that only accepts `local`. |
+| Operating system sandbox for project tests | Missing. Tests run with your user's rights. |
+
+## Why there is no fork
+
+All needs above are met through the Runs API, the plugin SDK, `SOUL.md`, documented configuration and the Kanban
+command line. To update Hermes, install the new version, change `HERMES_VERSION` and `HERMES_COMMIT` in
+`src/jarvis/__init__.py`, and run `tests/test_live_hermes.py`. The plugin SDK is still a beta (0.1.0), so that
+test is the check that matters.

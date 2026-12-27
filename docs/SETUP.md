@@ -1,0 +1,120 @@
+# Setup
+
+Everything runs on your computer. By default nothing listens beyond `127.0.0.1`. macOS and Linux are supported;
+Windows is untested.
+
+## 1. Hermes
+
+```sh
+curl -fsSLo install-hermes.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/scripts/install.sh
+bash install-hermes.sh --commit 4f19896848cf7d09d934ec99c12f1c2e6c7de6ec --skip-browser --skip-computer-use --no-gateway-service
+hermes --version    # Hermes Agent v1.1.1
+```
+
+The installer adds `~/.local/bin` to your shell's path, so open a new terminal afterwards. An existing Hermes
+home in `~/.hermes` is not changed, because JARVIS uses its own homes.
+
+## 2. JARVIS
+
+```sh
+uv sync
+uv run jarvis init
+uv run jarvis hermes setup
+```
+
+`init` creates `~/.jarvis` (or `$JARVIS_HOME`) and prints your sign-in token once. `config.toml` holds the
+settings. `secrets.toml` holds the keys and is readable only by you.
+
+`hermes setup` prepares one Hermes home for the private and one for the business context: identity, plugin, tool
+list, local API key and Kanban board. The first run installs Hermes dependencies and takes a few minutes. You
+can run it again after an update.
+
+## 3. A model for Hermes
+
+`jarvis hermes <context> …` runs any Hermes command inside one context.
+
+```sh
+uv run jarvis hermes private model
+uv run jarvis hermes business model
+```
+
+The model provider bills you, so choose one account per context on purpose. Do not use an employer's
+credentials for the private context.
+
+## 4. Workers
+
+```sh
+claude auth login    # Claude Code builds
+codex login          # optional, Codex reviews
+```
+
+JARVIS starts the official command-line tools with the account you signed in to. API keys in your environment
+are removed before a worker starts, so an old key cannot cause charges. Pass one on purpose with `pass_env`:
+
+```toml
+[workers.claude]
+command = "claude"
+max_budget_usd = 2.0             # limit per run
+# pass_env = ["ANTHROPIC_API_KEY"]
+```
+
+## 5. Projects
+
+Only this command, on this computer, gives JARVIS access to a repository. Neither Hermes nor a client can.
+
+```sh
+uv run jarvis project add ~/code/sandbox --context private --test "npm test" --setup "npm ci" --reviewer codex
+```
+
+- `--test` is required for a verified result. Without it, jobs end as "Needs you".
+- `--setup` prepares a clean clone before the tests.
+- `--reviewer codex` makes the review mandatory. If Codex cannot run, the job does not count as verified.
+- `--approval auto` lets Hermes start jobs without asking you. The default is `ask`.
+
+Tests run with your user's rights, and a worker can change test files. Begin with a disposable repository, and
+read a branch before you merge it. Restart `jarvis up` after changing projects.
+
+To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
+`--worker simulated`. Such jobs are labelled "Simulated" everywhere.
+
+## 6. Run
+
+```sh
+uv run jarvis up
+```
+
+This starts both Hermes gateways and JARVIS, and stops them together on Ctrl+C. Logs are in `~/.jarvis/logs`.
+`uv run jarvis doctor` checks every connection.
+
+## Phone access
+
+The client works on a phone, but the gateway needs HTTPS in front when it leaves your computer. A private network
+such as Tailscale does both without publishing anything:
+
+```sh
+uv run jarvis client add phone --context private
+tailscale serve --bg 8787
+```
+
+Then allow the name in `config.toml` and restart. The microphone also requires HTTPS.
+
+```toml
+[server]
+allowed_hosts = ["your-computer.your-tailnet.ts.net"]
+```
+
+This path is documented but was not tested. Remove a `[clients.<name>]` block to revoke a device.
+
+## Voice
+
+`provider = "mock"` simulates calls by typing, without audio or cost. For real calls, create an API key at Fish
+Audio, put `fish_api_key = "…"` in `secrets.toml`, and set:
+
+```toml
+[voice]
+provider = "fish"
+language = "de"
+spending_authorized = true       # Fish listed $1.00 per hour of call on 26 December 2026
+```
+
+Without the key or without `spending_authorized` a call is refused. There is no silent switch to another provider.
