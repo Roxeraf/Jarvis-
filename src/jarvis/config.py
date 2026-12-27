@@ -1,0 +1,262 @@
+"""Local configuration, read from ``$JARVIS_HOME/config.toml``.
+
+Everything that grants access (clients, contexts, approved repositories, commands) lives here and
+can only be changed on the machine itself. No HTTP route writes this file.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+class ConfigError(Exception):
+    pass
+
+
+def jarvis_home() -> Path:
+    return Path(os.environ.get("JARVIS_HOME") or Path.home() / ".jarvis").expanduser().resolve()
+
+
+def hash_token(token: str) -> str:
+    """Tokens are 256-bit random values, so a plain digest is enough to store them safely."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Context:
+    """A separated environment such as ``private`` or ``business``: its own Hermes home and keys."""
+
+    name: str
+    label: str
+    hermes_url: str
+    hermes_home: Path
+    hermes_key: str = field(repr=False)
+    hermes_token_sha256: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Client:
+    name: str
+    token_sha256: str = field(repr=False)
+    contexts: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Project:
+    slug: str
+    name: str
+    context: str
+    repo: Path
+    base: str
+    description: str = ""
+    test_command: tuple[str, ...] = ()
+    setup_command: tuple[str, ...] = ()
+    worker: str = "claude-code"
+    reviewer: str = ""
+    approval: str = "ask"  # "ask": jobs proposed by the assistant wait for a person. "auto": they run.
+    node: str = "local"
+    timeout_seconds: int = 1800
+
+
+@dataclass(frozen=True)
+class WorkerConfig:
+    command: str
+    allow_shell: bool = False
+    pass_env: tuple[str, ...] = ()
+    max_budget_usd: float | None = None
+    model: str = ""
+
+
+@dataclass(frozen=True)
+class VoiceConfig:
+    provider: str = "off"  # off | mock | fish
+    spending_authorized: bool = False
+    language: str = "de"
+    voice_id: str = ""
+    url: str = "wss://api.fish.audio/v1/duplex/converse"
+
+
+@dataclass(frozen=True)
+class Config:
+    home: Path
+    host: str
+    port: int
+    allow_remote: bool
+    allowed_hosts: tuple[str, ...]
+    hermes_command: str
+    contexts: dict[str, Context]
+    clients: tuple[Client, ...]
+    projects: dict[str, Project]
+    claude: WorkerConfig
+    codex: WorkerConfig
+    voice: VoiceConfig
+    enable_simulated: bool = False
+    max_parallel_jobs: int = 2
+    max_attempts: int = 2
+    max_fix_rounds: int = 1
+    kanban_sync: bool = True
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "jarvis.db"
+
+    @property
+    def workspaces(self) -> Path:
+        return self.home / "workspaces"
+
+    def client_for_token(self, token: str) -> Client | None:
+        digest = hash_token(token)
+        found = None
+        for client in self.clients:
+            if hmac.compare_digest(client.token_sha256, digest):
+                found = client
+        return found
+
+    def context_for_hermes_token(self, token: str) -> Context | None:
+        digest = hash_token(token)
+        found = None
+        for context in self.contexts.values():
+            if hmac.compare_digest(context.hermes_token_sha256, digest):
+                found = context
+        return found
+
+
+def _argv(value: object, where: str) -> tuple[str, ...]:
+    if value in (None, ""):
+        return ()
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise ConfigError(f'{where} must be a list of arguments, such as ["npm", "test"]')
+    return tuple(value)
+
+
+def _slug(value: str, where: str) -> str:
+    if not SLUG.match(value):
+        raise ConfigError(f"{where} {value!r} must use lowercase letters, digits and dashes")
+    return value
+
+
+def _worker(raw: dict, command: str) -> WorkerConfig:
+    return WorkerConfig(
+        command=raw.get("command", command),
+        allow_shell=bool(raw.get("allow_shell", False)),
+        pass_env=tuple(raw.get("pass_env", ())),
+        max_budget_usd=raw.get("max_budget_usd"),
+        model=raw.get("model", ""),
+    )
+
+
+def read_secrets(home: Path) -> dict[str, str]:
+    path = home / "secrets.toml"
+    if not path.exists():
+        return {}
+    return {k: v for k, v in tomllib.loads(path.read_text("utf-8")).items() if isinstance(v, str)}
+
+
+def load(home: Path | None = None) -> Config:
+    home = home or jarvis_home()
+    path = home / "config.toml"
+    if not path.exists():
+        raise ConfigError(f"No configuration at {path}. Run `jarvis init` first.")
+    try:
+        raw = tomllib.loads(path.read_text("utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    secrets = read_secrets(home)
+
+    contexts: dict[str, Context] = {}
+    for name, item in raw.get("contexts", {}).items():
+        _slug(name, "Context")
+        key = secrets.get(f"hermes_key_{name}", "")
+        if not key:
+            raise ConfigError(f"secrets.toml has no hermes_key_{name}")
+        contexts[name] = Context(
+            name=name,
+            label=item.get("label", name.title()),
+            hermes_url=item["hermes_url"].rstrip("/"),
+            hermes_home=Path(item.get("hermes_home", home / "hermes" / name)).expanduser(),
+            hermes_key=key,
+            hermes_token_sha256=hash_token(secrets[f"hermes_tool_token_{name}"]),
+        )
+    if not contexts:
+        raise ConfigError("config.toml defines no contexts")
+    homes = [c.hermes_home.resolve() for c in contexts.values()]
+    if len(set(homes)) != len(homes) or len({c.hermes_url for c in contexts.values()}) != len(contexts):
+        raise ConfigError("Every context needs its own hermes_home and hermes_url")
+
+    clients = []
+    for name, item in raw.get("clients", {}).items():
+        allowed = frozenset(item.get("contexts", ()))
+        if unknown := allowed - contexts.keys():
+            raise ConfigError(f"Client {name} names unknown contexts: {', '.join(sorted(unknown))}")
+        clients.append(Client(name=name, token_sha256=item["token_sha256"], contexts=allowed))
+
+    projects: dict[str, Project] = {}
+    for slug, item in raw.get("projects", {}).items():
+        _slug(slug, "Project")
+        if item.get("context") not in contexts:
+            raise ConfigError(f"Project {slug} names an unknown context: {item.get('context')!r}")
+        if item.get("approval", "ask") not in ("ask", "auto"):
+            raise ConfigError(f'Project {slug}: approval must be "ask" or "auto"')
+        if item.get("node", "local") != "local":
+            raise ConfigError(f"Project {slug}: only the local execution node exists in this version")
+        projects[slug] = Project(
+            slug=slug,
+            name=item.get("name", slug),
+            context=item["context"],
+            repo=Path(item["repo"]).expanduser(),
+            base=item.get("base", "main"),
+            description=item.get("description", ""),
+            test_command=_argv(item.get("test_command"), f"projects.{slug}.test_command"),
+            setup_command=_argv(item.get("setup_command"), f"projects.{slug}.setup_command"),
+            worker=item.get("worker", "claude-code"),
+            reviewer=item.get("reviewer", ""),
+            approval=item.get("approval", "ask"),
+            timeout_seconds=int(item.get("timeout_seconds", 1800)),
+        )
+
+    server = raw.get("server", {})
+    host = server.get("host", "127.0.0.1")
+    allow_remote = bool(server.get("allow_remote", False))
+    if host not in LOOPBACK and not allow_remote:
+        raise ConfigError(
+            f"server.host is {host}. Set server.allow_remote = true to listen beyond this machine."
+        )
+    voice = raw.get("voice", {})
+    provider = voice.get("provider", "off")
+    if provider not in ("off", "mock", "fish"):
+        raise ConfigError('voice.provider must be "off", "mock" or "fish"')
+    jobs = raw.get("jobs", {})
+    return Config(
+        home=home,
+        host=host,
+        port=int(server.get("port", 8787)),
+        allow_remote=allow_remote,
+        allowed_hosts=tuple(server.get("allowed_hosts", ())),
+        hermes_command=raw.get("hermes", {}).get("command", "hermes"),
+        contexts=contexts,
+        clients=tuple(clients),
+        projects=projects,
+        claude=_worker(raw.get("workers", {}).get("claude", {}), "claude"),
+        codex=_worker(raw.get("workers", {}).get("codex", {}), "codex"),
+        voice=VoiceConfig(
+            provider=provider,
+            spending_authorized=bool(voice.get("spending_authorized", False)),
+            language=voice.get("language", "de"),
+            voice_id=voice.get("voice_id", ""),
+            url=voice.get("url", VoiceConfig.url),
+        ),
+        enable_simulated=bool(raw.get("workers", {}).get("simulated", {}).get("enabled", False)),
+        max_parallel_jobs=int(jobs.get("max_parallel", 2)),
+        max_attempts=int(jobs.get("max_attempts", 2)),
+        max_fix_rounds=int(jobs.get("max_fix_rounds", 1)),
+        kanban_sync=bool(raw.get("hermes", {}).get("kanban_sync", True)),
+    )

@@ -1,0 +1,207 @@
+"""The acceptance path against a real Hermes Agent. Only the model behind Hermes is scripted.
+
+JARVIS_TEST_HERMES=$(command -v hermes) uv run pytest tests/test_live_hermes.py
+
+The first start of a new Hermes home prepares its dependencies, which takes about a minute.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+from .conftest import make_repo
+
+HERMES = os.environ.get("JARVIS_TEST_HERMES")
+pytestmark = [
+    pytest.mark.hermes,
+    pytest.mark.skipif(not HERMES, reason="set JARVIS_TEST_HERMES to the hermes executable"),
+]
+ENDED = ("succeeded", "needs_attention", "failed", "cancelled")
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def wait(check, limit: float, what: str):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        try:
+            if found := check():
+                return found
+        except httpx.TransportError:
+            pass
+        time.sleep(0.2)
+    raise AssertionError(f"timed out: {what}")
+
+
+class Live:
+    def __init__(self, tmp_path: Path):
+        self.home, self.repo = tmp_path / "home", make_repo(tmp_path / "repo")
+        self.env = {**os.environ, "JARVIS_HOME": str(self.home)}
+        self.log = (tmp_path / "processes.log").open("ab")
+        self.running: dict[str, subprocess.Popen] = {}
+        self.port, self.hermes_port, self.model_port = free_port(), free_port(), free_port()
+        out = self.cli("init", "--context", "private", "--hermes", HERMES, "--port", str(self.port))
+        token = next(line.strip() for line in out.splitlines() if line.startswith("  "))
+        path = self.home / "config.toml"
+        text = path.read_text().replace(":8652", f":{self.hermes_port}")
+        path.write_text(
+            text.replace("[workers.simulated]\nenabled = false", "[workers.simulated]\nenabled = true")
+        )
+        self.cli("hermes", "setup")
+        for key, value in {
+            "model.provider": "custom",
+            "model.base_url": f"http://127.0.0.1:{self.model_port}/v1",
+            "model.default": "mock-1",
+            "model.context_length": "128000",
+        }.items():
+            self.cli("hermes", "private", "config", "set", key, value)
+        self.cli(
+            "project", "add", str(self.repo), "--slug", "demo", "--context", "private", "--worker", "simulated",
+            "--test", f'["{sys.executable}", "-c", "import os,sys; sys.exit(os.path.exists(\'SIMULATED_BREAKAGE\'))"]',
+        )  # fmt: skip
+        self.http = httpx.Client(
+            base_url=f"http://127.0.0.1:{self.port}/api/v1", headers={"Authorization": f"Bearer {token}"}
+        )
+
+    def cli(self, *args: str) -> str:
+        done = subprocess.run(
+            [sys.executable, "-m", "jarvis.cli", *args], env=self.env, capture_output=True, text=True
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        return done.stdout
+
+    def start(self, name: str) -> None:
+        argv = {
+            "model": [sys.executable, str(Path(__file__).with_name("mock_model.py")), str(self.model_port)],
+            "hermes": [HERMES, "gateway"],
+            "jarvis": [sys.executable, "-m", "jarvis.cli", "serve"],
+        }[name]
+        env = {**self.env, "HERMES_HOME": str(self.home / "hermes" / "private")}
+        self.running[name] = subprocess.Popen(
+            argv, env=env, stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL
+        )
+        if name == "jarvis":
+            wait(lambda: self.http.get("/health").is_success, 20, "JARVIS starts")
+        if name == "hermes":
+            url = f"http://127.0.0.1:{self.hermes_port}/health"
+            wait(lambda: httpx.get(url).is_success, 180, "Hermes starts")
+
+    def stop(self, name: str, how: int = signal.SIGTERM) -> None:
+        child = self.running.pop(name)
+        child.send_signal(how)
+        child.wait(40)
+
+    def get(self, path: str):
+        response = self.http.get(path)
+        assert response.is_success, response.text
+        return response.json()
+
+    def post(self, path: str, **body) -> dict:
+        response = self.http.post(path, json=body)
+        assert response.is_success, response.text
+        return response.json()
+
+    def answer(self, cid: str, mid: str) -> str:
+        def look():
+            row = next(m for m in self.get(f"/conversations/{cid}")["messages"] if m["id"] == mid)
+            assert row["state"] in ("accepted", "running", "completed"), row
+            return row["reply"] if row["state"] == "completed" else None
+
+        return wait(look, 60, "Hermes answers")
+
+    def say(self, cid: str, text: str) -> str:
+        key = os.urandom(8).hex()
+        sent = self.post(f"/conversations/{cid}/messages", text=text, key=key)
+        again = self.post(f"/conversations/{cid}/messages", text=text, key=key)
+        assert again["id"] == sent["id"] and again["duplicate"]
+        return self.answer(cid, sent["id"])
+
+    def finished(self, jid: str) -> dict:
+        return wait(lambda: (j := self.get(f"/jobs/{jid}"))["state"] in ENDED and j, 60, "the job ends")
+
+
+@pytest.fixture(scope="module")
+def live(tmp_path_factory):
+    item = Live(tmp_path_factory.mktemp("live"))
+    try:
+        for name in ("model", "hermes", "jarvis"):
+            item.start(name)
+        yield item
+    finally:
+        for name in list(item.running):
+            item.stop(name)
+        item.log.close()
+
+
+def test_request_job_and_evidence(live):
+    status = live.get("/status")["hermes"]["private"]
+    assert status["connected"] and not status["kanban_error"]
+    cid = live.post("/conversations", context="private")["id"]
+    assert live.say(cid, "Hello, my name is Ada") == "You said: Hello, my name is Ada"
+    assert live.say(cid, "What is my name?") == "Your name is Ada."
+    assert live.say(cid, "Tell me your identity") == "I am JARVIS."
+    assert "as soon as you approve" in live.say(cid, "Please build a greeting")
+    [job] = live.get("/jobs")
+    assert job["state"] == "awaiting_approval" and job["conversation_id"] == cid
+    [approval] = live.get("/approvals")
+    live.post(f"/approvals/{approval['id']}", approve=True)
+    job = live.finished(job["id"])
+    assert (job["state"], job["verdict"], job["tests_passed"], job["simulated"]) == (
+        "succeeded", "accept", True, True,
+    )  # fmt: skip
+    commit = subprocess.check_output(["git", "-C", live.repo, "rev-parse", job["branch"]], text=True).strip()
+    assert commit == job["result_commit"]
+    tests = next(e for e in job["evidence"] if e["kind"] == "tests")
+    assert tests["exit_code"] == 0 and tests["commit_ref"] == commit
+
+    def on_the_board():
+        card = live.get(f"/jobs/{job['id']}")["kanban_id"]
+        return card and "status:    done" in live.cli("hermes", "private", "kanban", "show", card)
+
+    wait(on_the_board, 20, "the Hermes card is done")
+
+
+def test_failed_tests_are_a_failed_job(live):
+    job = live.post(
+        "/jobs", project="demo", title="Break", instructions="[sim:break-tests]", key="break-0001"
+    )
+    job = live.finished(job["id"])
+    assert job["state"] == "failed" and job["tests_passed"] is False
+    assert next(e for e in job["evidence"] if e["kind"] == "tests")["exit_code"] == 1
+
+
+def test_crash_of_jarvis_during_a_job(live):
+    body = {"project": "demo", "title": "Slow", "instructions": "[sim:slow=3]", "key": "slow-00001"}
+    jid = live.post("/jobs", **body)["id"]
+    wait(lambda: live.get(f"/jobs/{jid}")["state"] == "implementing", 20, "the job starts")
+    live.stop("jarvis", signal.SIGKILL)
+    live.start("jarvis")
+    again = live.post("/jobs", **body)
+    assert again["id"] == jid and again["duplicate"]
+    job = live.finished(jid)
+    assert (job["state"], job["attempt"]) == ("succeeded", 2)
+
+
+def test_message_while_hermes_is_down(live):
+    cid = live.post("/conversations", context="private")["id"]
+    live.say(cid, "Hello, my name is Grace")
+    live.stop("hermes")
+    sent = live.post(f"/conversations/{cid}/messages", text="What is my name?", key="offline-0001")
+    assert sent["state"] == "accepted"
+    live.stop("jarvis")
+    live.start("jarvis")
+    live.start("hermes")
+    assert live.answer(cid, sent["id"]) == "Your name is Grace."

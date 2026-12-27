@@ -1,0 +1,447 @@
+"""Command line: set up this machine, approve projects and clients, and start JARVIS."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+from . import HERMES_COMMIT, HERMES_VERSION, __version__
+from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
+
+PORTS = 8652
+
+
+def _quote(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_quote(v) for v in value) + "]"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return json.dumps(str(value), ensure_ascii=False)  # a JSON string is also a valid TOML string
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".new")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(text)
+    temporary.replace(path)
+
+
+def _append_table(path: Path, header: str, values: dict[str, object]) -> None:
+    lines = [f"\n[{header}]", *(f"{k} = {_quote(v)}" for k, v in values.items() if v not in (None, "", ()))]
+    text = path.read_text("utf-8").rstrip("\n") + "\n" + "\n".join(lines) + "\n"
+    tomllib.loads(text)  # never leave a broken file behind
+    _write_private(path, text)
+
+
+def _assets() -> Path:
+    packaged = Path(__file__).parent / "hermes_assets"
+    return packaged if packaged.exists() else Path(__file__).resolve().parents[2] / "integrations" / "hermes"
+
+
+def _set_env(path: Path, values: dict[str, str]) -> None:
+    """Set our own names in a Hermes .env file and leave every other line as it is."""
+    lines = path.read_text("utf-8").splitlines() if path.exists() else []
+    lines = [line for line in lines if line.split("=", 1)[0].strip() not in values]
+    _write_private(path, "\n".join([*lines, *(f"{k}={v}" for k, v in values.items())]) + "\n")
+
+
+def cmd_init(args: argparse.Namespace) -> None:
+    home = jarvis_home()
+    path = home / "config.toml"
+    if path.exists():
+        raise ConfigError(
+            f"{path} already exists. Edit it, or use `jarvis project add` and `jarvis client add`."
+        )
+    contexts = args.context or ["private", "business"]
+    for name in contexts:
+        if not SLUG.match(name):
+            raise ConfigError(f"Context {name!r} must use lowercase letters, digits and dashes")
+    home.mkdir(parents=True, exist_ok=True)
+    home.chmod(0o700)
+    keys = {
+        f"{kind}_{name}": secrets.token_urlsafe(32)
+        for name in contexts
+        for kind in ("hermes_key", "hermes_tool_token")
+    }
+    token = secrets.token_urlsafe(32)
+    command = shutil.which(args.hermes) or args.hermes
+    lines = [
+        "# JARVIS on this machine. Restart `jarvis up` after a change.",
+        "",
+        "[server]",
+        'host = "127.0.0.1"',
+        f"port = {args.port}",
+        "",
+        "[hermes]",
+        f"command = {_quote(command)}",
+        "",
+        "[jobs]",
+        "max_parallel = 2",
+        "max_attempts = 2",
+        "max_fix_rounds = 1",
+        "",
+        "[workers.claude]",
+        'command = "claude"',
+        "",
+        "[workers.codex]",
+        'command = "codex"',
+        "",
+        "[workers.simulated]",
+        "enabled = false",
+        "",
+        "[voice]",
+        'provider = "mock" # off, mock or fish',
+        'language = "de"',
+        "spending_authorized = false # Fish calls cost money",
+        "",
+    ]
+    for index, name in enumerate(contexts):
+        lines += [
+            f"[contexts.{name}]",
+            f"label = {_quote({'private': 'Private', 'business': 'Business'}.get(name, name))}",
+            f'hermes_url = "http://127.0.0.1:{PORTS + index}"',
+            f"hermes_home = {_quote(home / 'hermes' / name)}",
+            "",
+        ]
+    lines += ["[clients.web]", f'token_sha256 = "{hash_token(token)}"', f"contexts = {_quote(contexts)}", ""]
+    _write_private(
+        home / "secrets.toml",
+        "# Keep this file private.\n" + "".join(f"{k} = {_quote(v)}\n" for k, v in keys.items()),
+    )
+    _write_private(path, "\n".join(lines))
+    print(f"Created {path}\n\nYour sign-in token for the web client, shown only once:\n\n  {token}\n")
+    print("Next: `jarvis hermes setup`")
+
+
+def _hermes(config: Config, context: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    env = {**os.environ, "HERMES_HOME": str(config.contexts[context].hermes_home)}
+    return subprocess.run([config.hermes_command, *args], env=env, check=check, stdin=subprocess.DEVNULL)
+
+
+def _hermes_version(config: Config) -> str | None:
+    try:
+        out = subprocess.run(
+            [config.hermes_command, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={**os.environ, "HERMES_HOME": str(next(iter(config.contexts.values())).hermes_home)},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = re.search(r"Hermes Agent v(\S+)", out.stdout)
+    return found[1] if found else None
+
+
+def cmd_hermes_setup(args: argparse.Namespace) -> None:
+    """Prepare one separate Hermes home per context through the documented Hermes commands."""
+    config = load()
+    version = _hermes_version(config)
+    if version is None:
+        raise ConfigError(
+            f"Cannot run {config.hermes_command}. Install Hermes {HERMES_VERSION} first, see docs/SETUP.md."
+        )
+    if version != HERMES_VERSION:
+        print(
+            f"Warning: Hermes {version} is installed. JARVIS is tested with {HERMES_VERSION} ({HERMES_COMMIT[:10]})."
+        )
+    stored = tomllib.loads((config.home / "secrets.toml").read_text("utf-8"))
+    for name, context in config.contexts.items():
+        if args.context and name not in args.context:
+            continue
+        print(f"\nPreparing Hermes for {name} in {context.hermes_home}")
+        context.hermes_home.mkdir(parents=True, exist_ok=True)
+        context.hermes_home.chmod(0o700)
+        _set_env(
+            context.hermes_home / ".env",
+            {
+                "API_SERVER_ENABLED": "true",
+                "API_SERVER_HOST": "127.0.0.1",
+                "API_SERVER_PORT": context.hermes_url.rsplit(":", 1)[1],
+                "API_SERVER_KEY": context.hermes_key,
+                "JARVIS_GATEWAY_URL": f"http://127.0.0.1:{config.port}",
+                "JARVIS_TOOL_TOKEN": stored[f"hermes_tool_token_{name}"],
+            },
+        )
+        soul = context.hermes_home / "SOUL.md"
+        ours = (_assets() / "SOUL.md").read_text("utf-8")
+        if not soul.exists() or args.force:
+            soul.write_text(ours, "utf-8")
+        elif soul.read_text("utf-8") != ours:
+            print(f"  Kept your {soul}. Use --force to replace it with the JARVIS identity.")
+        plugin = context.hermes_home / "plugins" / "jarvis"
+        plugin.mkdir(parents=True, exist_ok=True)
+        for file in ("plugin.yaml", "__init__.py"):
+            shutil.copyfile(_assets() / "plugin" / "jarvis" / file, plugin / file)
+        _hermes(config, name, "plugins", "enable", "jarvis")
+        # Hermes plans and remembers; workers change code. So it gets no shell or file tools here.
+        _hermes(
+            config,
+            name,
+            "config",
+            "set",
+            "platform_toolsets.api_server",
+            '["jarvis", "memory", "session_search", "skills", "todo"]',
+        )
+        _hermes(config, name, "config", "set", "tools.tool_search.enabled", "off")
+        _hermes(config, name, "kanban", "init")
+    print("\nNow choose a model for each context, for example:")
+    for name in config.contexts:
+        print(f"  jarvis hermes {name} model")
+    print("Then approve a project with `jarvis project add` and start everything with `jarvis up`.")
+
+
+def cmd_hermes(args: argparse.Namespace) -> None:
+    if args.target == "setup":
+        parser = argparse.ArgumentParser(prog="jarvis hermes setup")
+        parser.add_argument("--context", action="append")
+        parser.add_argument("--force", action="store_true", help="replace an existing SOUL.md")
+        cmd_hermes_setup(parser.parse_args(args.arguments))
+        return
+    config = load()
+    if args.target not in config.contexts:
+        raise ConfigError(f"Use `setup` or a context name: {', '.join(config.contexts)}")
+    env = {**os.environ, "HERMES_HOME": str(config.contexts[args.target].hermes_home)}
+    raise SystemExit(subprocess.run([config.hermes_command, *args.arguments], env=env).returncode)
+
+
+def cmd_project_add(args: argparse.Namespace) -> None:
+    config = load()
+    repo = Path(args.repo).expanduser().resolve()
+    slug = args.slug or re.sub(r"[^a-z0-9]+", "-", repo.name.lower()).strip("-")
+    if not SLUG.match(slug):
+        raise ConfigError("Choose a --slug with lowercase letters, digits and dashes")
+    if slug in config.projects:
+        raise ConfigError(f"The project {slug} already exists")
+    if args.context not in config.contexts:
+        raise ConfigError(f"Unknown context. Choose one of: {', '.join(config.contexts)}")
+    probe = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--verify", "--end-of-options", f"{args.base}^{{commit}}"],
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode:
+        raise ConfigError(f"{repo} is not a git repository with a branch {args.base!r}")
+
+    def argv(text: str | None) -> list[str]:
+        if not text:
+            return []
+        value = json.loads(text) if text.lstrip().startswith("[") else text.split()
+        if not all(isinstance(v, str) for v in value):
+            raise ConfigError("A command must be a list of strings")
+        return value
+
+    _append_table(
+        config.home / "config.toml",
+        f"projects.{slug}",
+        {
+            "name": args.name or repo.name,
+            "context": args.context,
+            "repo": str(repo),
+            "base": args.base,
+            "description": args.description,
+            "test_command": argv(args.test),
+            "setup_command": argv(args.setup),
+            "worker": args.worker,
+            "reviewer": args.reviewer,
+            "approval": args.approval,
+        },
+    )
+    load()
+    print(f"Approved {slug} in the {args.context} context. Restart `jarvis up` to use it.")
+    if not args.test:
+        print("Without --test JARVIS cannot verify changes, so jobs will end as `needs_attention`.")
+
+
+def cmd_client_add(args: argparse.Namespace) -> None:
+    config = load()
+    if not SLUG.match(args.name) or any(c.name == args.name for c in config.clients):
+        raise ConfigError("Choose a new client name with lowercase letters, digits and dashes")
+    contexts = args.context or list(config.contexts)
+    if unknown := set(contexts) - config.contexts.keys():
+        raise ConfigError(f"Unknown contexts: {', '.join(sorted(unknown))}")
+    token = secrets.token_urlsafe(32)
+    _append_table(
+        config.home / "config.toml",
+        f"clients.{args.name}",
+        {"token_sha256": hash_token(token), "contexts": contexts},
+    )
+    print(f"Token for {args.name} ({', '.join(contexts)}), shown only once:\n\n  {token}\n")
+
+
+async def _doctor(config: Config) -> bool:
+    from .app import Jarvis
+
+    jarvis = Jarvis(config)
+    try:
+        good = True
+        print(f"JARVIS {__version__}, configuration {config.home / 'config.toml'}")
+        for name in config.contexts:
+            status = await jarvis.hermes_status(name)
+            good &= status["connected"]
+            print(
+                f"  Hermes {name}: "
+                + (f"connected, version {status['version']}" if status["connected"] else status["error"])
+            )
+        for worker in await jarvis.worker_status():
+            print(
+                f"  {worker['name']} ({worker['role']}): {'ready' if worker['available'] else 'not ready'}, {worker['detail']}"
+            )
+        voice = jarvis.voice_status()
+        print(f"  Voice: {voice['provider']}" + (f", {voice['reason']}" if voice["reason"] else ""))
+        for project in config.projects.values():
+            present = (project.repo / ".git").exists()
+            good &= present
+            print(
+                f"  Project {project.slug} ({project.context}): {'ok' if present else f'{project.repo} is missing'}"
+            )
+        return good
+    finally:
+        for client in jarvis.clients.values():
+            await client.close()
+        jarvis.store.close()
+
+
+def cmd_doctor(_: argparse.Namespace) -> None:
+    raise SystemExit(0 if asyncio.run(_doctor(load())) else 1)
+
+
+def cmd_serve(_: argparse.Namespace) -> None:
+    import uvicorn
+
+    from .api import create_app
+    from .app import Jarvis
+
+    config = load()
+    print(f"JARVIS is at http://{config.host}:{config.port}", flush=True)
+    uvicorn.run(
+        create_app(Jarvis(config)),
+        host=config.host,
+        port=config.port,
+        log_level="warning",
+        timeout_graceful_shutdown=5,
+        server_header=False,
+    )
+
+
+def cmd_up(_: argparse.Namespace) -> None:
+    """Run every Hermes gateway and JARVIS together until Ctrl+C. Logs go to $JARVIS_HOME/logs."""
+    config = load()
+    logs = config.home / "logs"
+    logs.mkdir(exist_ok=True)
+    children: list[tuple[str, subprocess.Popen]] = []
+    for name, context in config.contexts.items():
+        with (logs / f"hermes-{name}.log").open("ab") as log:
+            children.append(
+                (
+                    f"Hermes {name}",
+                    subprocess.Popen(
+                        [config.hermes_command, "gateway"],
+                        env={**os.environ, "HERMES_HOME": str(context.hermes_home)},
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                    ),
+                )
+            )
+    children.append(("JARVIS", subprocess.Popen([sys.executable, "-m", "jarvis.cli", "serve"])))
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    try:
+        while True:
+            for name, child in children:
+                try:
+                    child.wait(0.5)
+                except subprocess.TimeoutExpired:
+                    continue
+                raise ConfigError(f"{name} stopped with exit code {child.returncode}. See {logs}.")
+    except KeyboardInterrupt:
+        print("\nStopping")
+    finally:
+        for _, child in reversed(children):
+            if child.poll() is None:
+                child.terminate()
+        for _, child in children:
+            try:
+                child.wait(30)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="jarvis", description="JARVIS on top of Hermes Agent")
+    root.add_argument("--version", action="version", version=__version__)
+    commands = root.add_subparsers(required=True, metavar="command")
+
+    init = commands.add_parser("init", help="create the configuration and the first sign-in token")
+    init.add_argument(
+        "--context", action="append", help="a separated environment (default: private and business)"
+    )
+    init.add_argument("--hermes", default="hermes", help="path of the hermes command")
+    init.add_argument("--port", type=int, default=8787)
+    init.set_defaults(run=cmd_init)
+
+    hermes = commands.add_parser("hermes", help="`setup`, or run any hermes command inside one context")
+    hermes.add_argument("target", help="setup, or a context name")
+    hermes.add_argument("arguments", nargs=argparse.REMAINDER)
+    hermes.set_defaults(run=cmd_hermes)
+
+    project = commands.add_parser("project", help="approve repositories").add_subparsers(
+        required=True, metavar="action"
+    )
+    add = project.add_parser("add", help="approve one local repository")
+    add.add_argument("repo")
+    add.add_argument("--context", required=True)
+    add.add_argument("--slug")
+    add.add_argument("--name")
+    add.add_argument("--description", default="")
+    add.add_argument("--base", default="main", help="branch that jobs start from")
+    add.add_argument("--test", help="test command, as words or as a JSON list")
+    add.add_argument("--setup", help="command that prepares a clean clone, such as `npm ci`")
+    add.add_argument("--worker", default="claude-code")
+    add.add_argument("--reviewer", default="", help="codex, or empty for no independent review")
+    add.add_argument(
+        "--approval",
+        choices=("ask", "auto"),
+        default="ask",
+        help="whether jobs that JARVIS proposes wait for you",
+    )
+    add.set_defaults(run=cmd_project_add)
+
+    client = commands.add_parser("client", help="manage devices").add_subparsers(
+        required=True, metavar="action"
+    )
+    add = client.add_parser("add", help="create a token for one more device")
+    add.add_argument("name")
+    add.add_argument("--context", action="append")
+    add.set_defaults(run=cmd_client_add)
+
+    commands.add_parser("doctor", help="check every connection").set_defaults(run=cmd_doctor)
+    commands.add_parser("serve", help="start only the JARVIS gateway").set_defaults(run=cmd_serve)
+    commands.add_parser("up", help="start Hermes for every context and JARVIS").set_defaults(run=cmd_up)
+    return root
+
+
+def main() -> None:
+    args = parser().parse_args()
+    try:
+        args.run(args)
+    except (ConfigError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"jarvis: {exc}") from exc
+
+
+if __name__ == "__main__":
+    main()
