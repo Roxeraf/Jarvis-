@@ -29,7 +29,7 @@ async def test_claude_works_inside_the_sandbox(tmp_path):
         WorkerRun(
             job_id="job_live",
             context="private",
-            attempt=1,
+            start=1,
             round=0,
             cwd=work,
             box=space.box(work, locked=(work / ".git",)),

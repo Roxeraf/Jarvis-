@@ -55,7 +55,7 @@ const day = (seconds) => {
   return date.toDateString() === new Date().toDateString() ? clock(seconds) : date.toLocaleDateString([], { day: "numeric", month: "short" });
 };
 const mine = (rows) => rows.filter((row) => row.context === state.context);
-const projectName = (slug) => state.projects.find((p) => p.slug === slug)?.name ?? slug;
+const projectName = (slug) => state.projects.find((p) => p.slug === slug)?.name ?? (slug.startsWith("task:") ? "Hermes' own work" : slug);
 
 function inline(text) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((part) =>

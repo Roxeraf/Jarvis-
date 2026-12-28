@@ -317,7 +317,13 @@ class JobEngine:
     def _started(self, jid: str, child: Child) -> None:
         self.store.update_job(jid, pid=child.pid, pid_started=child.started)
 
-    def _take_steers(self, jid: str) -> list[dict]:
+    def starts(self, jid: str) -> int:
+        """How often a job was started. Unlike ``attempt`` it also counts starts that an orderly shutdown ended."""
+        return self.store.one("SELECT COUNT(*) AS n FROM events WHERE job_id=? AND kind='job.started'", jid)[
+            "n"
+        ]
+
+    def take_steers(self, jid: str) -> list[dict]:
         steers = self.store.steers(jid, "pending")
         for steer in steers:
             self.store.set_steer(steer["id"], "sent")
@@ -330,7 +336,7 @@ class JobEngine:
         return WorkerRun(
             job_id=jid,
             context=job["context"],
-            attempt=job["attempt"],
+            start=self.starts(jid),
             round=job["fix_round"],
             cwd=cwd,
             box=box,
@@ -343,13 +349,16 @@ class JobEngine:
             progress=lambda kind, data: self.store.emit(
                 job["context"], f"job.{kind}", data, job=jid, conversation=job["conversation_id"]
             ),
-            take_steers=lambda: self._take_steers(jid),
+            take_steers=lambda: self.take_steers(jid),
             steer_delivered=lambda sid: self.store.set_steer(sid, "delivered"),
         )
 
     async def _work(self, jid: str) -> None:
         job = self.store.job(jid)
         if runner := self.runners.get(job["worker"]):
+            if over := self._over_limit(job):
+                self._finish(jid, "failed", over)
+                return
             ready, reason = await runner.available()
             if ready:
                 await runner.run(job)

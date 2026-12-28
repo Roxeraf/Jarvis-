@@ -76,12 +76,27 @@ class JobBody(Body):
     conversation_id: str | None = None
 
 
+class TaskBody(Body):
+    context: str
+    title: str = Field(min_length=1, max_length=120)
+    instructions: str = Field(min_length=1, max_length=50_000)
+    key: str = Key
+    conversation_id: str | None = None
+
+
 class RetryBody(Body):
     key: str = Key
 
 
 class DecisionBody(Body):
     approve: bool
+
+
+class HermesTaskBody(Body):
+    session_id: str = Field(max_length=200)
+    alt_session_id: str = Field(default="", max_length=200)
+    title: str = Field(min_length=1, max_length=300)
+    instructions: str = Field(min_length=1, max_length=50_000)
 
 
 class HermesJobBody(Body):
@@ -482,6 +497,36 @@ async def start_job(body: JobBody, request: Request, who: Caller = Who) -> dict:
     return {**job_view(jarvis, job), "duplicate": not created}
 
 
+@router.post("/tasks", status_code=202)
+async def create_task(body: TaskBody, request: Request, who: Caller = Who) -> dict:
+    jarvis = _jarvis(request)
+    if body.context not in who.client.contexts:
+        raise NotFound("Context not found")
+    with jarvis.store.tx():
+        known = jarvis.store.one(
+            "SELECT conversation_id FROM jobs WHERE context=? AND dedupe_key=?",
+            body.context,
+            f"client:{body.key}",
+        )
+        cid = known["conversation_id"] if known else body.conversation_id
+        if cid is None:
+            cid = jarvis.store.create_conversation(body.context, body.title, None)["id"]
+        elif jarvis.store.conversation(cid)["context"] != body.context:
+            raise NotFound("Conversation not found")
+        job, created = jarvis.engine.submit_task(
+            runner="hermes-task",
+            context=body.context,
+            project=f"task:{cid}",
+            title=body.title,
+            instructions=body.instructions,
+            source=f"client:{who.client.name}",
+            dedupe_key=f"client:{body.key}",
+            conversation_id=cid,
+            authorized=True,
+        )
+    return {**job_view(jarvis, job), "duplicate": not created}
+
+
 @router.get("/jobs/{jid}")
 async def job(jid: str, request: Request, who: Caller = Who) -> dict:
     jarvis = _jarvis(request)
@@ -727,6 +772,30 @@ async def tool_start(body: HermesJobBody, request: Request, context: Context = C
         dedupe_key=key,
         conversation_id=conv["id"],
         authorized=False,
+    )
+    return {**tool_view(jarvis, row), "duplicate": not created}
+
+
+@tools.post("/tasks", status_code=202)
+async def tool_task(body: HermesTaskBody, request: Request, context: Context = Ctx) -> dict:
+    """Hermes puts work of its own into the background. It gets no rights that it does not have in the chat."""
+    jarvis = _jarvis(request)
+    found = jarvis.store.active_user_message(body.session_id) or jarvis.store.active_user_message(
+        body.alt_session_id
+    )
+    if found is None or found[0]["context"] != context.name:
+        raise HTTPException(403, "Tasks can only be started while answering a request from the person")
+    conv, message = found
+    row, created = jarvis.engine.submit_task(
+        runner="hermes-task",
+        context=context.name,
+        project=f"task:{conv['id']}",
+        title=body.title,
+        instructions=body.instructions,
+        source="hermes",
+        dedupe_key=f"hermes:{message['id']}:{fingerprint('task', body.instructions)[:32]}",
+        conversation_id=conv["id"],
+        authorized=True,
     )
     return {**tool_view(jarvis, row), "duplicate": not created}
 

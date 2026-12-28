@@ -319,3 +319,14 @@ def test_hermes_has_no_shell_without_the_sandbox(live):
         live.stop("hermes")
         away.rename(plugin)
         live.start("hermes")
+
+
+def test_hermes_works_in_the_background_with_web_and_files(live):
+    cid = live.post("/conversations", context="private")["id"]
+    body = {"context": "private", "title": "Report", "key": "task-live-1", "conversation_id": cid}
+    write = use("write_file", path="report.md", content="# Report\n")
+    job = live.finished(live.post("/tasks", instructions=write, **body)["id"])
+    assert job["state"] == "succeeded" and job["worker"] == "hermes-task", job
+    assert next(e for e in job["evidence"] if e["kind"] == "files")["meta"]["files"] == ["report.md"]
+    assert (live.home / "files" / "private" / cid / "report.md").read_text() == "# Report\n"
+    assert "# Report" in live.say(cid, use("terminal", command="cat report.md"))

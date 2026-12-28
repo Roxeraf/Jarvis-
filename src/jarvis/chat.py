@@ -218,11 +218,11 @@ class ChatService:
                 )
                 return
             for control in run.get("pending_controls") or []:
-                self._surface(conversation, run_id, control)
+                self.surface(conversation, run_id, control)
             await asyncio.sleep(delay)
             delay = min(delay * 1.4, 2)
 
-    def _surface(self, conversation: dict, run_id: str, control: dict) -> None:
+    def surface(self, conversation: dict, run_id: str, control: dict) -> None:
         prompt = control.get("prompt_id") or control.get("request_id")
         if not prompt or control.get("execution_generation") is None:
             return

@@ -10,6 +10,7 @@ from .config import Config, read_secrets
 from .hermes import HermesClient
 from .jobs import JobEngine
 from .store import Store
+from .tasks import HermesTasks
 from .voice.base import VoiceError, VoiceProvider
 from .voice.fish import FishDuplexProvider
 from .voice.mock import MockVoiceProvider
@@ -37,6 +38,7 @@ class Jarvis:
             workers or build_workers(config, self.clients),
             reviewers or build_reviewers(config),
         )
+        self.engine.runners["hermes-task"] = HermesTasks(self.engine, self.clients)
         self._voice_factory = voice_factory
         self._fish_key = read_secrets(config.home).get("fish_api_key", "")
         self._cache: dict[str, tuple[float, object]] = {}

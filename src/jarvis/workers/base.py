@@ -19,7 +19,7 @@ class WorkerBusy(Exception):
 class WorkerRun:
     job_id: str
     context: str
-    attempt: int
+    start: int  # a new number for each start, for names that must not repeat
     round: int  # 0 for the first try, then one per repair
     cwd: Path
     box: Box  # what the worker may touch. A worker adds only what its own program needs.

@@ -116,7 +116,12 @@ class Config:
     kanban_sync: bool = True
 
     def worker_config(self, name: str) -> WorkerConfig | None:
-        return {"claude-code": self.claude, "codex": self.codex, "hermes": self.hermes_worker}.get(name)
+        return {
+            "claude-code": self.claude,
+            "codex": self.codex,
+            "hermes": self.hermes_worker,
+            "hermes-task": self.hermes_worker,
+        }.get(name)
 
     def routes(self, project: Project) -> tuple[str, ...]:
         """The workers that may do jobs of a project. This rule does not depend on what a model asks for."""

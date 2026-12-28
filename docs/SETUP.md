@@ -39,7 +39,6 @@ can run it again after an update.
 
 ```sh
 uv run jarvis hermes private model
-uv run jarvis hermes business model
 ```
 
 The model provider bills you, so choose one account per context on purpose. Do not use an employer's
@@ -60,7 +59,11 @@ are removed before a worker starts, so an old key cannot cause charges. Pass one
 command = "claude"
 max_budget_usd = 2.0             # limit per run
 # pass_env = ["ANTHROPIC_API_KEY"]
+max_jobs_per_day = 20            # optional, also for [workers.hermes]
+# contexts = ["private"]         # where this login may be used; the first context by default
 ```
+
+Hermes itself can also write code (`[workers.hermes]`, with an optional `model`). It uses the model of its context.
 
 ## 5. Projects
 
@@ -73,6 +76,8 @@ uv run jarvis project add ~/code/sandbox --context private --test "npm test" --s
 - `--test` is required for a verified result. Without it, jobs end as "Needs you".
 - `--setup` prepares a clean clone before the tests.
 - `--reviewer codex` makes the review mandatory. If Codex cannot run, the job does not count as verified.
+- `workers = ["hermes", "claude-code"]` in `config.toml` limits who may do its jobs. Without it, the default worker,
+  Hermes and Claude Code are allowed. `reviewers = ["codex"]` allows a review on request.
 - `--approval auto` lets Hermes start jobs without asking you. The default is `ask`.
 
 Setup, tests and workers run in a sandbox. On macOS it is part of the system. On Linux install bubblewrap first
@@ -87,6 +92,12 @@ setup_network = "full"           # default, for downloading dependencies
 ```
 
 A worker can change test files, so read a branch before you merge it. Restart `jarvis up` after changing projects.
+
+## The business context
+
+It is locked: JARVIS refuses to choose a model or to sign in there. Its separation from the private context is tested
+(see [VERIFICATION.md](VERIFICATION.md)), but no real account has been used. To open it on purpose, set `locked = false`
+under `[contexts.business]`. Use separate logins and separate clones.
 
 ## What Hermes does itself
 

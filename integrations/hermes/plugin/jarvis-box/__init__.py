@@ -28,7 +28,7 @@ from .sandbox import Box, SandboxError, check, prefix
 
 plugin = Plugin()
 HOME = Path(__file__).resolve().parents[2]  # <hermes home>/plugins/jarvis-box
-CONVERSATION = re.compile(r":jarvis-(conv_[0-9a-f]{16})$")
+CONVERSATION = re.compile(r":jarvis-(?:task-job_[0-9a-f]{16}-\d+-)?(conv_[0-9a-f]{16})$")
 JOB = re.compile(r":jarvis-(job_[0-9a-f]{16})-\d+$")
 JOB_TOOLS = {"terminal", "process_manage", "read_file", "write_file", "patch", "search_files", "todo_list"}
 JOB_TOOLS |= {"skills_list", "skill_view"}
@@ -127,7 +127,9 @@ plugin.provider(JarvisBox())
 @plugin.on(tool.before_call)
 def limit_jobs(ctx, event) -> ToolBlock | None:
     """A coding job works in its clone. It reads foreign code, so nothing that it can call reaches further."""
-    if JOB.search(f":{event.session_id or ''}") and event.tool_name not in JOB_TOOLS:
+    # Hermes may continue a long session under a new ID, but not under a new conversation ID.
+    names = (event.session_id, event.conversation_id, event.task_id)
+    if any(JOB.search(f":{name}") for name in names) and event.tool_name not in JOB_TOOLS:
         return ToolBlock(
             f"{event.tool_name} is not available in a coding job. Use the file and terminal tools."
         )

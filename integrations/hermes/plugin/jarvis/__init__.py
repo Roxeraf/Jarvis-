@@ -97,6 +97,28 @@ def jarvis_start_job(
     )
 
 
+@plugin.tool(toolset="jarvis", summary="Work in the background")
+def jarvis_start_task(ctx: ToolCall, title: str, instructions: str) -> dict:
+    """Put longer work of your own into the background, such as research with a written result.
+
+    A separate session of you does it with the web, file and terminal tools, in the folder of this
+    conversation. Use it for work of more than a few minutes, or when the person wants to go on talking.
+    Do short work directly instead. It cannot see this chat, so put everything it needs into `instructions`.
+    It is no way into an approved project: use jarvis_start_job for that. Never say that it is finished
+    when this returns.
+    """
+    return _call(
+        "POST",
+        "/tasks",
+        {
+            "session_id": ctx.conversation_id or ctx.session_id,
+            "alt_session_id": ctx.session_id,
+            "title": title,
+            "instructions": instructions,
+        },
+    )
+
+
 @plugin.tool(toolset="jarvis", summary="Check development jobs")
 def jarvis_job_status(job_id: str = "") -> dict:
     """Read the recorded state, evidence and result of one job, or of the latest jobs without an ID."""

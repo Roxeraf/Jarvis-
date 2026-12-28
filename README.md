@@ -23,7 +23,6 @@ uv run jarvis hermes setup          # takes a few minutes the first time
 
 # 3. A model for each context, and your Claude account for coding
 uv run jarvis hermes private model
-uv run jarvis hermes business model
 claude auth login
 
 # 4. One repository that JARVIS may work on
