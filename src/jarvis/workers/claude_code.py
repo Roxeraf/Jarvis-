@@ -117,6 +117,8 @@ class ClaudeCodeWorker:
     async def implement(self, job: WorkerRun) -> WorkerResult:
         try:
             argv, env = confine(self.argv(job), self.box(job), job.cwd, self._env())
+            # Otherwise it uses /tmp/claude-<uid>, which holds files of the person's other sessions and stays shut.
+            env["CLAUDE_CODE_TMPDIR"] = str(job.box.temp)
             child = await spawn(argv, job.cwd, env, stdin=True, merge_stderr=False)
         except OSError as exc:
             return WorkerResult(False, "", "", error=f"Claude Code could not start: {exc}")
@@ -205,6 +207,7 @@ class ClaudeCodeWorker:
             "turns": result.get("num_turns"),
             "cost_estimate_usd": result.get("total_cost_usd"),
             "usage": result.get("usage"),
+            "billing": "api" if any("KEY" in name for name in self.config.pass_env) else "subscription",
             "denied_tools": [d.get("tool_name") for d in result.get("permission_denials") or []],
         }
         if result.get("is_error") or result.get("subtype") != "success" or code:

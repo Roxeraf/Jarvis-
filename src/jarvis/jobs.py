@@ -21,7 +21,7 @@ from .hermes import HermesError, KanbanBoard
 from .process import Child, clean_env, kill_tree, run
 from .sandbox import Box, SandboxError, check, confine, program_paths
 from .store import ACTIVE_JOB_STATES, FINAL_JOB_STATES, Conflict, Store
-from .workers import Reviewer, Runner, Worker, WorkerRun
+from .workers import Reviewer, Runner, Worker, WorkerBusy, WorkerRun
 from .workspace import Change, Workspace, WorkspaceError
 
 log = logging.getLogger("jarvis.jobs")
@@ -114,7 +114,6 @@ class JobEngine:
                 {"reason": reason},
                 state="queued",
                 pid=None,
-                worker_session=None,
                 **fields,
             )
 
@@ -147,7 +146,7 @@ class JobEngine:
                     "The gateway shut down. The job continues after the next start.",
                     attempt=job["attempt"] - 1,
                 )
-        except (WorkspaceError, SandboxError) as exc:
+        except (WorkspaceError, SandboxError, WorkerBusy) as exc:
             self._finish(jid, "failed", str(exc))
         except Exception:
             log.exception("Job %s failed", jid)
@@ -183,13 +182,26 @@ class JobEngine:
         dedupe_key: str,
         conversation_id: str | None,
         worker: str | None = None,
+        reviewer: str | None = None,
+        reason: str = "",
         authorized: bool,
     ) -> tuple[dict, bool]:
         """Accept a job once. ``authorized`` means that the person asked for exactly this job."""
         name = worker or project.worker
+        allowed = self.config.routes(project)
+        if name not in allowed:
+            raise Conflict(
+                f"The worker {name!r} is not allowed for {project.slug} in the {project.context} context. "
+                f"Allowed: {', '.join(allowed) or 'none'}"
+            )
         if name not in self.workers:
             raise Conflict(f"The worker {name!r} is not enabled")
-        reviewer = "simulated" if name == "simulated" and project.reviewer else project.reviewer
+        # A review that the project demands cannot be left out. Another one needs to be on its list.
+        if reviewer and reviewer != project.reviewer and reviewer not in project.reviewers:
+            raise Conflict(f"The reviewer {reviewer!r} is not allowed for {project.slug}")
+        reviewer = project.reviewer or reviewer or ""
+        if name == "simulated" and reviewer:
+            reviewer = "simulated"
         if reviewer and reviewer not in self.reviewers:
             raise Conflict(f"The reviewer {reviewer!r} is not enabled")
         job, created = self.store.accept_job(
@@ -203,6 +215,7 @@ class JobEngine:
             dedupe_key=dedupe_key,
             needs_approval=not authorized and project.approval != "auto",
             conversation_id=conversation_id,
+            reason=" ".join(reason.split())[:300],
         )
         self._poke()
         return job, created
@@ -292,6 +305,7 @@ class JobEngine:
             dedupe_key=key,
             conversation_id=job["conversation_id"],
             worker=job["worker"],
+            reviewer=job["reviewer"] if job["reviewer"] != "simulated" else None,
             authorized=True,
         )
 
@@ -315,6 +329,9 @@ class JobEngine:
         jid = job["id"]
         return WorkerRun(
             job_id=jid,
+            context=job["context"],
+            attempt=job["attempt"],
+            round=job["fix_round"],
             cwd=cwd,
             box=box,
             prompt=prompt,
@@ -322,6 +339,7 @@ class JobEngine:
             test_command=project.test_command,
             resume=resume,
             on_start=lambda child: self._started(jid, child),
+            on_session=lambda session: self.store.update_job(jid, worker_session=session),
             progress=lambda kind, data: self.store.emit(
                 job["context"], f"job.{kind}", data, job=jid, conversation=job["conversation_id"]
             ),
@@ -346,6 +364,9 @@ class JobEngine:
         if worker is None:
             self._finish(jid, "failed", f"The worker {job['worker']!r} is not enabled")
             return
+        if over := self._over_limit(job):
+            self._finish(jid, "failed", over)
+            return
         safe, reason = await asyncio.to_thread(check)
         if not safe:
             self._finish(jid, "failed", f"JARVIS runs no jobs without isolation. {reason}")
@@ -354,12 +375,22 @@ class JobEngine:
         if not ready:
             self._finish(jid, "failed", f"The worker {job['worker']} is not available: {reason}")
             return
+        if job["worker_session"] and hasattr(worker, "abandon"):
+            await worker.abandon(job)
+        self.store.update_job(jid, worker_session=None)
         space = self._workspace(job, project)
         base = job["base_commit"] or await space.base_commit(project.base)
         self.store.update_job(jid, base_commit=base)
         work = await space.prepare(base)
 
-        prompt = self._worker_prompt(job, project)
+        commands = getattr(worker, "runs_commands", False)
+        if commands and project.setup_command:
+            code, _ = await self._setup(job, project, space, work, base)
+            if code:
+                self._finish(jid, "failed", "The project setup failed before the work began")
+                return
+            await space.ignore_untracked()
+        prompt = self._worker_prompt(job, project, commands)
         box = space.box(work, read=project.read, locked=(work / ".git",))
         resume = None
         while True:
@@ -418,12 +449,30 @@ class JobEngine:
         self.store.update_job(jid, "job.evaluating", state="evaluating", pid=None)
         await self._evaluate(jid)
 
+    def _over_limit(self, job: dict) -> str | None:
+        rule = self.config.worker_config(job["worker"])
+        if not rule or not rule.max_jobs_per_day:
+            return None
+        used = self.store.one(
+            "SELECT COUNT(DISTINCT job_id) AS n FROM events WHERE kind='job.started' AND job_id!=? AND created_at>?"
+            " AND job_id IN (SELECT id FROM jobs WHERE worker=?)",
+            job["id"],
+            time.time() - 86400,
+            job["worker"],
+        )["n"]
+        if used < rule.max_jobs_per_day:
+            return None
+        return (
+            f"The limit of {rule.max_jobs_per_day} {job['worker']} jobs in 24 hours is reached. "
+            "JARVIS does not switch to another worker by itself."
+        )
+
     def _drop_undelivered(self, jid: str) -> None:
         for steer in self.store.steers(jid, "sent"):
             self.store.set_steer(steer["id"], "undelivered")
 
     @staticmethod
-    def _worker_prompt(job: dict, project: Project) -> str:
+    def _worker_prompt(job: dict, project: Project, commands: bool) -> str:
         tests = shlex.join(project.test_command) if project.test_command else "none configured"
         return (
             f"{job['instructions']}\n\n---\n"
@@ -431,7 +480,8 @@ class JobEngine:
             "You work in an isolated clone. Change only what the task needs, and add or update tests for new "
             "behaviour. Do not commit, push or switch branches: JARVIS commits your changes afterwards and then "
             f"runs the tests itself. Test command: {tests}\n"
-            "End with a short summary of what you changed and anything you could not do."
+            + ("Run the tests yourself while you work.\n" if commands and project.test_command else "")
+            + "End with a short summary of what you changed and anything you could not do."
         )
 
     async def _publish(self, job: dict, space: Workspace, change: Change, base: str) -> None:
@@ -448,37 +498,46 @@ class JobEngine:
                 meta={"branch": branch, "base": base, "files": list(change.files), "test_files": tests},
             )
 
+    @staticmethod
+    def _boxed(
+        project: Project, space: Workspace, folder: Path, command: tuple[str, ...], network: str
+    ) -> tuple[list[str], Path, dict[str, str]]:
+        box = space.box(folder, read=(*project.read, *program_paths(command)), network=network)
+        argv, env = confine(command, box, folder, clean_env(CI="1"))
+        return argv, folder, env
+
+    async def _setup(
+        self, job: dict, project: Project, space: Workspace, folder: Path, commit: str
+    ) -> tuple[int, str]:
+        code, output = await run(
+            *self._boxed(project, space, folder, project.setup_command, project.setup_network),
+            limit_seconds=project.timeout_seconds,
+            on_start=lambda child: self._started(job["id"], child),
+        )
+        self.store.add_evidence(
+            job,
+            "setup",
+            "Project setup",
+            output,
+            command=shlex.join(project.setup_command),
+            exit_code=code,
+            commit=commit,
+        )
+        return code, output
+
     async def _test(self, job: dict, project: Project, space: Workspace, change: Change) -> tuple[bool, str]:
         jid = job["id"]
         self.store.update_job(jid, "job.testing", state="testing")
         folder = await space.clean_checkout(change.commit)
 
-        def boxed(command: tuple[str, ...], network: str) -> tuple[list[str], Path, dict[str, str]]:
-            box = space.box(folder, read=(*project.read, *program_paths(command)), network=network)
-            argv, env = confine(command, box, folder, clean_env(CI="1"))
-            return argv, folder, env
-
         if project.setup_command:
-            code, output = await run(
-                *boxed(project.setup_command, project.setup_network),
-                limit_seconds=project.timeout_seconds,
-                on_start=lambda child: self._started(jid, child),
-            )
-            self.store.add_evidence(
-                job,
-                "setup",
-                "Project setup",
-                output,
-                command=shlex.join(project.setup_command),
-                exit_code=code,
-                commit=change.commit,
-            )
+            code, output = await self._setup(job, project, space, folder, change.commit)
             if code:
                 self.store.update_job(jid, tests_passed=0, pid=None)
                 return False, output
         started = time.monotonic()
         code, output = await run(
-            *boxed(project.test_command, project.test_network),
+            *self._boxed(project, space, folder, project.test_command, project.test_network),
             limit_seconds=project.timeout_seconds,
             on_start=lambda child: self._started(jid, child),
         )

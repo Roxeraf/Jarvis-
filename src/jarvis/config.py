@@ -43,6 +43,7 @@ class Context:
     hermes_home: Path
     hermes_key: str = field(repr=False)
     hermes_token_sha256: str = field(repr=False)
+    locked: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,8 @@ class Project:
     read: tuple[Path, ...] = ()  # more folders that its jobs may read, such as a toolchain
     setup_network: str = "full"
     test_network: str = "none"
+    workers: tuple[str, ...] = ()  # every worker that may be chosen for its jobs, the default one included
+    reviewers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -78,6 +81,8 @@ class WorkerConfig:
     pass_env: tuple[str, ...] = ()
     max_budget_usd: float | None = None
     model: str = ""
+    contexts: tuple[str, ...] = ()  # where its login may be used
+    max_jobs_per_day: int = 0  # 0: no limit
 
 
 @dataclass(frozen=True)
@@ -102,12 +107,24 @@ class Config:
     projects: dict[str, Project]
     claude: WorkerConfig
     codex: WorkerConfig
+    hermes_worker: WorkerConfig
     voice: VoiceConfig
     enable_simulated: bool = False
     max_parallel_jobs: int = 2
     max_attempts: int = 2
     max_fix_rounds: int = 1
     kanban_sync: bool = True
+
+    def worker_config(self, name: str) -> WorkerConfig | None:
+        return {"claude-code": self.claude, "codex": self.codex, "hermes": self.hermes_worker}.get(name)
+
+    def routes(self, project: Project) -> tuple[str, ...]:
+        """The workers that may do jobs of a project. This rule does not depend on what a model asks for."""
+        named = project.workers or tuple(dict.fromkeys((project.worker, "claude-code", "hermes")))
+        if project.worker == "simulated" and not project.workers:
+            named = ("simulated",)
+        rules = {name: self.worker_config(name) for name in named}
+        return tuple(n for n, rule in rules.items() if rule is None or project.context in rule.contexts)
 
     @property
     def db_path(self) -> Path:
@@ -153,7 +170,7 @@ def _slug(value: str, where: str) -> str:
     return value
 
 
-def _worker(raw: dict, command: str) -> WorkerConfig:
+def _worker(raw: dict, command: str, contexts: tuple[str, ...]) -> WorkerConfig:
     if raw.get("allow_shell"):
         raise ConfigError(
             f"workers.{command}.allow_shell is no longer supported: commands would run beside the login of "
@@ -164,6 +181,8 @@ def _worker(raw: dict, command: str) -> WorkerConfig:
         pass_env=tuple(raw.get("pass_env", ())),
         max_budget_usd=raw.get("max_budget_usd"),
         model=raw.get("model", ""),
+        contexts=tuple(raw.get("contexts", contexts)),
+        max_jobs_per_day=int(raw.get("max_jobs_per_day", 0)),
     )
 
 
@@ -228,6 +247,7 @@ def load(home: Path | None = None) -> Config:
             hermes_home=Path(item.get("hermes_home", home / "hermes" / name)).expanduser(),
             hermes_key=key,
             hermes_token_sha256=hash_token(secrets[f"hermes_tool_token_{name}"]),
+            locked=bool(item.get("locked", name == "business")),
         )
     if not contexts:
         raise ConfigError("config.toml defines no contexts")
@@ -267,6 +287,8 @@ def load(home: Path | None = None) -> Config:
             read=tuple(Path(p).expanduser() for p in _argv(item.get("read"), f"projects.{slug}.read")),
             setup_network=item.get("setup_network", "full"),
             test_network=item.get("test_network", "none"),
+            workers=_argv(item.get("workers"), f"projects.{slug}.workers"),
+            reviewers=_argv(item.get("reviewers"), f"projects.{slug}.reviewers"),
         )
         if not {projects[slug].setup_network, projects[slug].test_network} <= set(NETWORKS):
             raise ConfigError(f"Project {slug}: a network setting must be one of {', '.join(NETWORKS)}")
@@ -284,6 +306,7 @@ def load(home: Path | None = None) -> Config:
     if provider not in ("off", "mock", "fish"):
         raise ConfigError('voice.provider must be "off", "mock" or "fish"')
     jobs = raw.get("jobs", {})
+    first = tuple(contexts)[:1]
     return Config(
         home=home,
         host=host,
@@ -294,8 +317,10 @@ def load(home: Path | None = None) -> Config:
         contexts=contexts,
         clients=tuple(clients),
         projects=projects,
-        claude=_worker(raw.get("workers", {}).get("claude", {}), "claude"),
-        codex=_worker(raw.get("workers", {}).get("codex", {}), "codex"),
+        # One command-line login belongs to one context. Every other context has to be named on purpose.
+        claude=_worker(raw.get("workers", {}).get("claude", {}), "claude", first),
+        codex=_worker(raw.get("workers", {}).get("codex", {}), "codex", first),
+        hermes_worker=_worker(raw.get("workers", {}).get("hermes", {}), "hermes", tuple(contexts)),
         voice=VoiceConfig(
             provider=provider,
             spending_authorized=bool(voice.get("spending_authorized", False)),

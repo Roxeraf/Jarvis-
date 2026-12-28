@@ -72,6 +72,7 @@ class JobBody(Body):
     instructions: str = Field(min_length=1, max_length=50_000)
     key: str = Key
     worker: str | None = None
+    reviewer: str | None = None
     conversation_id: str | None = None
 
 
@@ -89,6 +90,9 @@ class HermesJobBody(Body):
     project: str
     title: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=50_000)
+    worker: str = Field(default="", max_length=40)
+    reviewer: str = Field(default="", max_length=40)
+    reason: str = Field(default="", max_length=1000)
 
 
 @dataclass(frozen=True)
@@ -244,7 +248,7 @@ def evidence_view(row: dict, *, full: bool = False) -> dict:
     return view
 
 
-def project_view(project: Project) -> dict:
+def project_view(project: Project, workers: tuple[str, ...] = ()) -> dict:
     return {
         "slug": project.slug,
         "name": project.name,
@@ -254,6 +258,7 @@ def project_view(project: Project) -> dict:
         "base": project.base,
         "test_command": list(project.test_command),
         "worker": project.worker,
+        "workers": list(workers),
         "reviewer": project.reviewer or None,
         "approval": project.approval,
         "node": project.node,
@@ -333,15 +338,26 @@ def _usage(jarvis: Jarvis, names: list[str]) -> dict:
         "input_tokens": 0,
         "output_tokens": 0,
         "worker_runs": 0,
-        "worker_cost_estimate_usd": 0.0,
+        "worker_cost_estimate_usd": 0.0,  # the part that a subscription covers is only an estimate of its value
+        "worker_api_cost_usd": 0.0,
+        "by_provider": {},  # which account really answered, as Hermes reports it
     }
+
+    def book(runtime: dict | None, usage: dict | None) -> None:
+        name = (runtime or {}).get("provider") or "unknown"
+        entry = total["by_provider"].setdefault(name, {"runs": 0, "input_tokens": 0, "output_tokens": 0})
+        entry["runs"] += 1
+        for key in ("input_tokens", "output_tokens"):
+            entry[key] += (usage or {}).get(key) or 0
+
     marks = ",".join("?" * len(names))
     for row in jarvis.store.all(
-        "SELECT m.usage FROM messages m JOIN conversations c ON c.id=m.conversation_id"  # noqa: S608
+        "SELECT m.usage, m.runtime FROM messages m JOIN conversations c ON c.id=m.conversation_id"  # noqa: S608
         f" WHERE c.context IN ({marks}) AND m.usage IS NOT NULL",
         *names,
     ):
         total["messages"] += 1
+        book(row["runtime"], row["usage"])
         total["input_tokens"] += row["usage"].get("input_tokens") or 0
         total["output_tokens"] += row["usage"].get("output_tokens") or 0
     for row in jarvis.store.all(
@@ -351,14 +367,21 @@ def _usage(jarvis: Jarvis, names: list[str]) -> dict:
     ):
         if not row["meta"].get("simulated"):
             total["worker_runs"] += 1
-            total["worker_cost_estimate_usd"] += row["meta"].get("cost_estimate_usd") or 0
+            paid = (
+                "worker_api_cost_usd" if row["meta"].get("billing") == "api" else "worker_cost_estimate_usd"
+            )
+            total[paid] += row["meta"].get("cost_estimate_usd") or 0
+            if "runtime" in row["meta"]:
+                book(row["meta"]["runtime"], row["meta"].get("usage"))
     return total
 
 
 @router.get("/projects")
 async def projects(request: Request, who: Caller = Who) -> list[dict]:
     return [
-        project_view(p) for p in _jarvis(request).config.projects.values() if p.context in who.client.contexts
+        project_view(p, _jarvis(request).config.routes(p))
+        for p in _jarvis(request).config.projects.values()
+        if p.context in who.client.contexts
     ]
 
 
@@ -453,6 +476,7 @@ async def start_job(body: JobBody, request: Request, who: Caller = Who) -> dict:
             dedupe_key=f"client:{body.key}",
             conversation_id=cid,
             worker=body.worker,
+            reviewer=body.reviewer,
             authorized=True,
         )
     return {**job_view(jarvis, job), "duplicate": not created}
@@ -673,7 +697,9 @@ def tool_view(jarvis: Jarvis, row: dict, *, detail: bool = False) -> dict:
 async def tool_projects(request: Request, context: Context = Ctx) -> dict:
     return {
         "projects": [
-            project_view(p) for p in _jarvis(request).config.projects.values() if p.context == context.name
+            project_view(p, _jarvis(request).config.routes(p))
+            for p in _jarvis(request).config.projects.values()
+            if p.context == context.name
         ]
     }
 
@@ -695,6 +721,9 @@ async def tool_start(body: HermesJobBody, request: Request, context: Context = C
         title=body.title,
         instructions=body.instructions,
         source="hermes",
+        worker=body.worker or None,
+        reviewer=body.reviewer or None,
+        reason=body.reason,
         dedupe_key=key,
         conversation_id=conv["id"],
         authorized=False,

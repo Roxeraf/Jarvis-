@@ -82,12 +82,17 @@ class HermesClient:
             "error": f"Hermes lacks: {', '.join(missing)}" if missing else None,
         }
 
-    async def start_run(self, *, text: str, session_id: str, key: str, instructions: str) -> dict:
+    async def start_run(
+        self, *, text: str, session_id: str, key: str, instructions: str, model: str = ""
+    ) -> dict:
+        body = {"input": text, "session_id": session_id, "instructions": instructions}
+        if model:
+            body["model"] = model
         return await self._json(
             "POST",
             "/v1/runs",
             headers={"Idempotency-Key": key},
-            json={"input": text, "session_id": session_id, "instructions": instructions},
+            json=body,
         )
 
     async def run(self, run_id: str) -> dict:

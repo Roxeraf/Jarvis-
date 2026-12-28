@@ -56,14 +56,27 @@ def jarvis_list_projects() -> dict:
 
 
 @plugin.tool(toolset="jarvis", summary="Start a development job")
-def jarvis_start_job(ctx: ToolCall, project: str, title: str, instructions: str) -> dict:
+def jarvis_start_job(
+    ctx: ToolCall,
+    project: str,
+    title: str,
+    instructions: str,
+    worker: str = "",
+    reviewer: str = "",
+    reason: str = "",
+) -> dict:
     """Start one durable background development job in an approved project.
 
     Use it when the person asks for code to be written, changed or fixed. A coding worker implements
     the instructions in an isolated clone, then JARVIS runs the project's tests itself and has the
     change reviewed. Put everything the worker needs into `instructions`: the goal, constraints and
-    acceptance criteria, because it does not see this chat. The worker edits files but usually cannot
-    run commands. So describe the wanted behaviour and tests, and do not ask it to run tests, reproduce
+    acceptance criteria, because it does not see this chat. `worker` is one of the project's `workers`:
+    `hermes` is you in a separate session with a shell, good for small and medium changes and for work
+    that needs trying things out. `claude-code` is a specialist without a shell, good for larger or difficult
+    changes. A worker that the person names always wins. If JARVIS refuses it, tell the person and do not
+    choose another one. Without a wish pick the simplest one that does the work well, and say why in `reason`
+    in one short sentence. Leave it empty for the project's default. Name a `reviewer` only if the person
+    asked for a review. claude-code cannot run commands. So describe the wanted behaviour and tests, and do not ask it to run tests, reproduce
     a failure, commit, or report command output: JARVIS runs the tests on the result. `project` is a slug from
     jarvis_list_projects. The answer has a job ID and a state. `awaiting_approval` means nothing runs
     until the person approves it. Never say that the work is finished when this returns.
@@ -77,6 +90,9 @@ def jarvis_start_job(ctx: ToolCall, project: str, title: str, instructions: str)
             "project": project,
             "title": title,
             "instructions": instructions,
+            "worker": worker,
+            "reviewer": reviewer,
+            "reason": reason,
         },
     )
 

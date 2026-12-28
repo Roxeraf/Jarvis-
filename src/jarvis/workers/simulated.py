@@ -36,7 +36,8 @@ class SimulatedWorker:
     async def implement(self, job: WorkerRun) -> WorkerResult:
         package = Path(__file__).resolve().parents[1]
         env = clean_env(PYTHONPATH=str(package.parent))
-        read = (*job.box.read, package, Path(sys.prefix), Path(sys.base_prefix))
+        # Python lists the folder that holds the package to find it.
+        read = (*job.box.read, package.parent, Path(sys.prefix), Path(sys.base_prefix))
         program = "import sys; from jarvis.workers.simulated import main; sys.exit(main())"
         argv, env = confine(
             [sys.executable, "-c", program], dataclasses.replace(job.box, read=read), job.cwd, env

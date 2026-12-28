@@ -23,7 +23,11 @@ def think(body: dict) -> dict:
         if "awaiting_approval" in text:
             return {"content": "I prepared the task. It starts as soon as you approve it."}
         return {"content": f"The tool answered: {text[:1500]}"}
-    if wanted := re.search(r"\[tool:(\w+) (\{.*\})\]", text, re.S):
+    if "[JARVIS job report]" not in text:
+        if "they failed" in text and "[repair:" in text:
+            text = text[text.index("[repair:") :].replace("[repair:", "[tool:", 1)
+        text = text.split("[repair:")[0]
+    if "[JARVIS job report]" not in text and (wanted := re.search(r"\[tool:(\w+) (\{.*\})\]", text, re.S)):
         call = {"name": wanted[1], "arguments": wanted[2]}
         if wanted[1] not in tools:
             return {"content": f"I have no tool {wanted[1]}. I have: {', '.join(sorted(tools))}"}

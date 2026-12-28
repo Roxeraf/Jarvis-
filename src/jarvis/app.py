@@ -34,7 +34,7 @@ class Jarvis:
             config,
             self.store,
             self.chat,
-            workers or build_workers(config),
+            workers or build_workers(config, self.clients),
             reviewers or build_reviewers(config),
         )
         self._voice_factory = voice_factory

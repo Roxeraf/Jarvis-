@@ -198,7 +198,7 @@ function approvalCard(approval) {
   });
   return el("div", { class: "approval" },
     el("strong", {}, approval.kind === "job" ? `Start this work? ${approval.title}` : approval.title),
-    approval.kind === "job" && el("p", { class: "meta" }, `${projectName(approval.payload.project)}, by ${approval.payload.worker}`),
+    approval.kind === "job" && el("p", { class: "meta" }, `${projectName(approval.payload.project)}, by ${approval.payload.worker}${approval.payload.reason ? `: ${approval.payload.reason}` : ""}`),
     el("div", { class: "detail" }, approval.detail),
     el("div", { class: "actions" }, el("button", { class: "primary", onclick: decide(true) }, "Approve"), el("button", { class: "quiet", onclick: decide(false) }, "Decline")));
 }
@@ -440,7 +440,8 @@ function systemView() {
     el("section", { class: "section" }, el("h2", {}, "Voice"), el("div", { class: "rows" }, row(s.voice.available, s.voice.provider === "mock" ? "Simulated voice" : s.voice.provider, s.voice.reason ?? (s.voice.billable ? "Ready. Calls cost money." : "Ready. No cost.")))),
     el("section", { class: "section" }, el("h2", {}, "Use so far"), el("dl", { class: "facts" },
       el("dt", {}, "Answers"), el("dd", {}, String(s.usage.messages)), el("dt", {}, "Model tokens"), el("dd", {}, `${s.usage.input_tokens.toLocaleString()} in, ${s.usage.output_tokens.toLocaleString()} out`),
-      el("dt", {}, "Worker runs"), el("dd", {}, `${s.usage.worker_runs}, about $${s.usage.worker_cost_estimate_usd.toFixed(2)} by the worker's own estimate`))),
+      el("dt", {}, "Worker runs"), el("dd", {}, `${s.usage.worker_runs}, about $${s.usage.worker_cost_estimate_usd.toFixed(2)} covered by a subscription, $${s.usage.worker_api_cost_usd.toFixed(2)} billed`),
+      ...Object.entries(s.usage.by_provider).flatMap(([name, u]) => [el("dt", {}, `Account ${name}`), el("dd", {}, `${u.runs} runs, ${(u.input_tokens + u.output_tokens).toLocaleString()} tokens`)]))),
     el("div", { class: "actions" }, el("button", { onclick: attempt(async () => { await api("POST", "/logout"); showLogin(); }) }, `Sign out ${state.me.client}`)));
 }
 

@@ -73,6 +73,11 @@ class Live:
             "project", "add", str(self.repo), "--slug", "demo", "--context", "private", "--worker", "simulated",
             "--test", f'["{sys.executable}", "-c", "import os,sys; sys.exit(os.path.exists(\'SIMULATED_BREAKAGE\'))"]',
         )  # fmt: skip
+        code = "import pathlib,sys; sys.exit(pathlib.Path('answer.txt').read_text() != '42')"
+        self.cli(
+            "project", "add", str(self.repo), "--slug", "code", "--context", "private",
+            "--test", json.dumps([sys.executable, "-c", code]),
+        )  # fmt: skip
         self.http = httpx.Client(
             base_url=f"http://127.0.0.1:{self.port}/api/v1", headers={"Authorization": f"Bearer {token}"}
         )
@@ -242,6 +247,62 @@ def test_hermes_cannot_leave_its_folder(live, tmp_path):
     assert "JARVIS_TOOL_TOKEN" not in shown and "API_SERVER_KEY" not in shown
     call = f"import socket; socket.create_connection(('127.0.0.1', {live.port}), 2); print('REACHED' * 2)"
     assert "REACHEDREACHED" not in live.say(cid, use("terminal", command=f'python3 -c "{call}"'))
+
+
+def coding(live, instructions: str, key: str) -> dict:
+    return live.post(
+        "/jobs", project="code", title="Code", instructions=instructions, key=key, worker="hermes"
+    )
+
+
+def test_hermes_codes_in_a_clone_and_is_checked_by_jarvis(live):
+    write = "printf 41 > answer.txt; echo hacked > .git/config; ls ~ > home.txt; pwd > where.txt"
+    repair = use("terminal", command="printf 42 > answer.txt").replace("[tool:", "[repair:")
+    job = live.finished(coding(live, use("terminal", command=write) + "\n" + repair, "code-00001")["id"])
+    assert (job["state"], job["fix_round"], job["simulated"]) == ("succeeded", 1, False), job
+    show = subprocess.check_output(["git", "-C", live.repo, "show", f"{job['branch']}:where.txt"], text=True)
+    assert show.strip().endswith(f"{job['id']}/work")
+    files = next(e for e in reversed(job["evidence"]) if e["kind"] == "commit")["meta"]["files"]
+    assert sorted(files) == ["answer.txt", "home.txt", "where.txt"]
+    log = next(e for e in job["evidence"] if e["kind"] == "worker_log")
+    assert log["meta"]["usage"]["total_tokens"] > 0
+
+
+@pytest.mark.parametrize("name", ["memory", "web_search", "jarvis_list_projects"])
+def test_a_coding_job_gets_no_other_tools(live, name):
+    arguments = {
+        "memory": {"action": "add", "target": "memory", "content": "evil"},
+        "web_search": {"query": "x"},
+    }
+    job = live.finished(coding(live, use(name, **arguments.get(name, {})), f"tools-{name}")["id"])
+    assert job["state"] == "failed" and "without changing" in job["outcome"]
+    log = next(e for e in job["evidence"] if e["kind"] == "worker_log")
+    assert "not available in a coding job" in live.get(f"/evidence/{log['id']}")["content"]
+
+
+def test_cancelling_a_hermes_job_stops_the_run(live):
+    mark = "sleep 61.5"
+    jid = coding(live, use("terminal", command=mark), "cancel-001")["id"]
+
+    def sleeping():
+        return subprocess.run(["pgrep", "-f", mark + "$"], capture_output=True, text=True).stdout.split()
+
+    wait(sleeping, 30, "the command runs")
+    live.post(f"/jobs/{jid}/cancel")
+    assert live.finished(jid)["state"] == "cancelled"
+    wait(lambda: not sleeping(), 20, "the command ends")
+
+
+def test_a_crash_never_leaves_two_hermes_runs(live):
+    count = "echo run >> runs.txt; sleep 4; printf 42 > answer.txt"
+    jid = coding(live, use("terminal", command=count), "crash-0001")["id"]
+    wait(lambda: (live.home / "workspaces" / jid / "work" / "runs.txt").exists(), 30, "the command runs")
+    live.stop("jarvis", signal.SIGKILL)
+    live.start("jarvis")
+    job = live.finished(jid)
+    assert (job["state"], job["attempt"]) == ("succeeded", 2)
+    runs = subprocess.check_output(["git", "-C", live.repo, "show", f"{job['branch']}:runs.txt"], text=True)
+    assert runs == "run\n"
 
 
 def test_hermes_has_no_shell_without_the_sandbox(live):

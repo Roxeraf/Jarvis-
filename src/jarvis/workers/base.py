@@ -11,15 +11,25 @@ from ..process import Child
 from ..sandbox import Box
 
 
+class WorkerBusy(Exception):
+    """An earlier attempt may still be working, so a new one must not begin."""
+
+
 @dataclass
 class WorkerRun:
     job_id: str
+    context: str
+    attempt: int
+    round: int  # 0 for the first try, then one per repair
     cwd: Path
     box: Box  # what the worker may touch. A worker adds only what its own program needs.
     prompt: str
     limit_seconds: float
     test_command: tuple[str, ...]
     on_start: Callable[[Child], None]
+    on_session: Callable[
+        [str], None
+    ]  # remembers a run outside of this process, so that it can be stopped later
     progress: Callable[[str, dict], None]
     take_steers: Callable[[], list[dict]]
     steer_delivered: Callable[[int], None]

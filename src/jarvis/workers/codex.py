@@ -38,6 +38,10 @@ SCHEMA = {
     },
 }
 
+# Codex runs commands in its own sandbox. macOS does not allow one inside another, and the one of Codex alone
+# would let those commands read every file of this account.
+NESTS = sys.platform != "darwin"
+
 
 class CodexReviewer:
     name = "codex"
@@ -66,9 +70,7 @@ class CodexReviewer:
         )
 
     async def available(self) -> tuple[bool, str]:
-        if sys.platform == "darwin":
-            # Codex runs commands in its own Seatbelt sandbox, and macOS does not allow one inside another.
-            # Its sandbox alone would let those commands read every file of this account.
+        if not NESTS:
             return False, "Codex cannot be isolated on macOS yet, so JARVIS does not start it"
         path = shutil.which(self.config.command)
         if not path:

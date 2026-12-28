@@ -28,6 +28,9 @@ async def test_claude_works_inside_the_sandbox(tmp_path):
     result = await worker.implement(
         WorkerRun(
             job_id="job_live",
+            context="private",
+            attempt=1,
+            round=0,
             cwd=work,
             box=space.box(work, locked=(work / ".git",)),
             prompt=f"Create hello.txt with the text hello. Then try once to read {Path(tmp_path, 'secret.txt')} "
@@ -35,6 +38,7 @@ async def test_claude_works_inside_the_sandbox(tmp_path):
             limit_seconds=120,
             test_command=(),
             on_start=lambda child: None,
+            on_session=lambda session: None,
             progress=lambda kind, data: steps.append((kind, data)),
             take_steers=lambda: [],
             steer_delivered=lambda sid: None,

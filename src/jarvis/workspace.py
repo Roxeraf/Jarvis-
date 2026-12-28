@@ -11,6 +11,7 @@ uses git on it inside a sandbox. The commit leaves that sandbox as a bundle file
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -69,7 +70,8 @@ async def git(cwd: Path, *args: str, box: Box | None = None) -> str:
         argv, env = confine(argv, box, cwd, env)
     code, out = await run(argv, cwd, env, limit_seconds=300)
     if code:
-        raise WorkspaceError(f"git {args[0]} failed: {out.strip()[-500:]}")
+        name = args[2] if args[0] == "-c" else args[0]
+        raise WorkspaceError(f"git {name} failed: {out.strip()[-500:]}")
     return out.strip()
 
 
@@ -94,13 +96,20 @@ class Workspace:
         self.check = self.root / "check"
         self.home = self.root / "home"
         self.temp = self.root / "tmp"
+        self.ignored = self.root / "ignored"  # outside of the clone, where no worker can change it
 
     def box(self, folder: Path, **options) -> Box:
         """What the processes of this job may touch: one clone, an empty home and a temporary folder."""
         return Box(home=self.home, temp=self.temp, write=(folder, self.home), **options)
 
     async def _git(self, cwd: Path, *args: str) -> str:
-        return await git(cwd, *args, box=Box(home=self.home, temp=self.temp, write=(self.root,)))
+        return await git(
+            cwd,
+            "-c",
+            f"core.excludesFile={self.ignored}",
+            *args,
+            box=Box(home=self.home, temp=self.temp, write=(self.root,)),
+        )
 
     async def base_commit(self, base: str) -> str:
         if not self.repo.is_dir():
@@ -118,6 +127,12 @@ class Workspace:
         await git(self.work, "checkout", "--quiet", "-B", self.branch, commit)
         await git(self.work, "remote", "remove", "origin")
         return self.work
+
+    async def ignore_untracked(self) -> None:
+        """Keep what the project setup created, such as dependencies, out of the later commit."""
+        found = await self._git(self.work, "ls-files", "--others", "--exclude-standard", "--directory", "-z")
+        names = ["/" + re.sub(r"([\\*?\[ ])", r"\\\1", name) for name in found.split("\0") if name]
+        self.ignored.write_text("".join(f"{name}\n" for name in names), "utf-8")
 
     async def collect(self, base: str, title: str, job_id: str) -> Change | None:
         """Commit what the worker left behind. Returns None when nothing differs from the base."""

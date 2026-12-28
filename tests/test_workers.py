@@ -20,6 +20,7 @@ async def real(tmp_path, hermes, monkeypatch):
         shutil.copy(HERE / f"fake_{name}.py", tools / name)
         (tools / name).chmod(0o755)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-state"))
+    monkeypatch.setattr("jarvis.workers.codex.NESTS", True)  # the stand-in has no sandbox of its own
     item = Harness(tmp_path, hermes)
     write_config(
         item.home,
@@ -103,6 +104,13 @@ async def test_unclear_or_negative_reviews_do_not_pass(real, marker, verdict):
     job = await real.job(f"Write the answer {marker}", project="real")
     done = await real.until(f"/jobs/{job['id']}", DONE)
     assert done["state"] == "needs_attention" and done["review_verdict"] == verdict
+
+
+async def test_codex_is_not_started_where_it_cannot_be_isolated(real, monkeypatch):
+    monkeypatch.setattr("jarvis.workers.codex.NESTS", False)
+    job = await real.job("Write the answer", project="real")
+    done = await real.until(f"/jobs/{job['id']}", DONE)
+    assert done["state"] == "needs_attention" and "cannot be isolated" in done["outcome"]
 
 
 async def test_missing_reviewer_is_not_skipped(real):

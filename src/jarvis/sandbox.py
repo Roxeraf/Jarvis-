@@ -156,6 +156,8 @@ def seatbelt_profile(box: Box) -> str:
         "(version 1)",
         "(deny default)",
         "(allow process-exec process-fork)",
+        # launchd answers every process of this account. This keeps its usual client out of reach.
+        '(deny process-exec (literal "/bin/launchctl"))',
         "(allow signal (target same-sandbox))",
         "(allow process-info* (target same-sandbox))",
         "(allow sysctl-read)",
@@ -168,6 +170,9 @@ def seatbelt_profile(box: Box) -> str:
         '(allow file-read-data (literal "/"))',
         f"(allow file-read* {_subpaths((*MACOS_SYSTEM, *read, *write))})",
         f"(deny file-read* {_subpaths(MACOS_HIDDEN)})",
+        '(deny file-read-data (literal "/bin/launchctl"))',  # so that it cannot be copied either
+        # Apple's git and python3 read here whether the Xcode license was accepted, and refuse to start without it.
+        '(allow file-read* (literal "/Library/Preferences/com.apple.dt.Xcode.plist"))',
         f"(allow file-map-executable {_subpaths((*MACOS_SYSTEM, *read, *write))})",
         f"(allow file-write* {_subpaths(write)})",
         '(allow file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty")'

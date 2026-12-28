@@ -20,12 +20,14 @@ from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
 from .sandbox import check
 
 PORTS = 8652
+LOGIN_COMMANDS = ("model", "auth", "login", "setup", "portal", "connections")
 HERMES_SETTINGS = {
     "terminal.backend": "jarvis_box",
     "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "memory", "session_search", "skills", "todo"]',
     # Installed by default, and not limited by the list above: tools for a paired phone.
     "agent.disabled_toolsets": '["mobile_device"]',
     "tools.tool_search.enabled": "off",
+    "fallback_providers": "[]",  # another account could cost money, so Hermes never changes to one by itself
 }
 
 
@@ -123,6 +125,7 @@ def cmd_init(args: argparse.Namespace) -> None:
             f"label = {_quote({'private': 'Private', 'business': 'Business'}.get(name, name))}",
             f'hermes_url = "http://127.0.0.1:{PORTS + index}"',
             f"hermes_home = {_quote(home / 'hermes' / name)}",
+            *(["locked = true # no model and no login, see docs/SETUP.md"] if name == "business" else []),
             "",
         ]
     lines += ["[clients.web]", f'token_sha256 = "{hash_token(token)}"', f"contexts = {_quote(contexts)}", ""]
@@ -184,6 +187,7 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
                 "JARVIS_GATEWAY_URL": f"http://127.0.0.1:{config.port}",
                 "JARVIS_TOOL_TOKEN": stored[f"hermes_tool_token_{name}"],
                 "JARVIS_FILES": str(config.files / name),
+                "JARVIS_WORKSPACES": str(config.workspaces),
             },
         )
         soul = context.hermes_home / "SOUL.md"
@@ -220,7 +224,13 @@ def cmd_hermes(args: argparse.Namespace) -> None:
     config = load()
     if args.target not in config.contexts:
         raise ConfigError(f"Use `setup` or a context name: {', '.join(config.contexts)}")
-    env = {**os.environ, "HERMES_HOME": str(config.contexts[args.target].hermes_home)}
+    context = config.contexts[args.target]
+    if context.locked and any(word in LOGIN_COMMANDS for word in args.arguments[:2]):
+        raise ConfigError(
+            f"The {context.name} context is locked: it gets no model and no login until its separation is proven. "
+            f"To open it, set locked = false under [contexts.{context.name}] in config.toml."
+        )
+    env = {**os.environ, "HERMES_HOME": str(context.hermes_home)}
     raise SystemExit(subprocess.run([config.hermes_command, *args.arguments], env=env).returncode)
 
 
