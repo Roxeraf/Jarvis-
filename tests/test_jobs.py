@@ -214,3 +214,16 @@ async def test_retry_is_a_new_job(harness):
     await harness.until(f"/jobs/{job['id']}", DONE)
     again = await harness.post(f"/jobs/{job['id']}/retry", 202, key="retry-0001")
     assert again["id"] != job["id"] and again["conversation_id"] == job["conversation_id"]
+
+
+async def test_hermes_learns_the_limits_of_the_gateway(harness):
+    """A first real job was rejected because the worker had not run tests, which it is not allowed to do."""
+    cid = await harness.conversation()
+    for project, review in (("auto", "not configured for this project"), ("demo", "approve")):
+        job = await harness.job(project=project, key=f"limits-{project}", conversation_id=cid)
+        assert (await harness.until(f"/jobs/{job['id']}", DONE))["state"] == "succeeded"
+        report = next(
+            m for m in harness.jarvis.store.all("SELECT * FROM messages") if m["job_id"] == job["id"]
+        )
+        assert f"Independent review: {review}" in report["text"]
+        assert "the worker may not be allowed to run commands" in report["text"]

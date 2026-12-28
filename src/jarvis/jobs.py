@@ -498,10 +498,11 @@ class JobEngine:
             lines.append(f"Outcome: {job['outcome']}")
         if job["result_commit"]:
             lines.append(f"Commit: {job['result_commit']} on branch {job['branch']}")
+        review = job["review_verdict"] or ("none" if job["reviewer"] else "not configured for this project")
         tests = {None: "not run", 0: "FAILED", 1: "passed"}[job["tests_passed"]]
         lines += [
             f"Tests, run by JARVIS on a clean clone: {tests}",
-            f"Independent review: {job['review_verdict'] or 'none'}",
+            f"Independent review: {review}",
             "",
             "Task:",
             clip(job["instructions"], 6000),
@@ -529,7 +530,12 @@ class JobEngine:
         if ask_verdict:
             lines += [
                 "",
-                "Judge whether this evidence shows that the task is done. Answer the person in two to four "
+                "Judge whether the diff and the recorded test run show that the task is done. How this gateway "
+                "works is not a defect of the change: the worker may not be allowed to run commands, only the "
+                "result is tested and not the state before it, and a project without a reviewer has no review. "
+                "Mention such limits if they matter, but reject only for the result itself: something the task "
+                "asked for is missing or wrong, tests do not cover the new behaviour, or the change does more "
+                "than it should. Answer the person in two to four "
                 "sentences with the commit and the test result, and name anything that is missing. Then write one "
                 "last line, either `VERDICT: ACCEPT` or `VERDICT: REJECT`.",
             ]

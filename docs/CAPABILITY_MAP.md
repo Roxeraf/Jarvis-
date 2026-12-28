@@ -1,7 +1,7 @@
 # Capability map
 
-Checked on 26 December 2026 against Hermes Agent **1.1.1**, commit
-`4f19896848cf7d09d934ec99c12f1c2e6c7de6ec`, by reading its documentation and running it. The package on PyPI is
+Checked on 26 December 2026 against Hermes Agent 1.1.1 by reading its documentation and running it. The live test was
+repeated on 28 December with **1.1.2**, commit `d8778557d325ba4ad5c7da02ec9717c7e7b72e66`, which is now the tested version. The package on PyPI is
 older (0.19.0), so install Hermes from the commit.
 
 ## Native in Hermes, used as it is
