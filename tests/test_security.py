@@ -110,6 +110,6 @@ def test_configuration_fails_closed(tmp_path):
         ('[clients.x]\ntoken_sha256 = "a"\ncontexts = ["nope"]', "unknown contexts"),
         ('[contexts.copy]\nhermes_url = "http://hermes-private"', "hermes_key_copy"),
     ]:
-        write_config(home, tmp_path, extra)
+        write_config(home, tmp_path / "repo", extra)
         with pytest.raises(ConfigError, match=words):
             load(home)

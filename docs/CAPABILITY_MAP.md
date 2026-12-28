@@ -13,6 +13,10 @@ older (0.19.0), so install Hermes from the commit.
 | Sessions | Persistent sessions and session search | One session per conversation |
 | Skills | Skills and the curator | Yes. Hermes can turn a validated workflow into a skill |
 | Requests | Runs API: idempotency key, status, events, stop, steer | Every message is one run |
+| Web research | `web` tools with the free search that needs no key | Yes |
+| Files and shell | `file` and `terminal` tools | Yes, in the sandbox of the `jarvis-box` plugin |
+| Sandbox | Terminal backends from plugins (`HostSandbox`) | Yes. Hermes' own backends need Docker or a remote service |
+| Limits per tool call | Plugin hook before each call | Coding jobs get file and terminal tools only |
 | Tool approvals | Runs API approvals | Shown in the client |
 | Work board | Kanban | Every job has a card |
 | Models | Provider configuration, OpenRouter and others | Chosen per context with `hermes model` |
@@ -39,7 +43,10 @@ older (0.19.0), so install Hermes from the commit.
 | Native iPhone app | Planned. The API it needs exists. |
 | CarPlay | Planned. Needs an entitlement from Apple and a voice-first design of its own. |
 | Workers on other computers | Planned. Projects have a `node` field that only accepts `local`. |
-| Operating system sandbox for project tests | Missing. Tests run with your user's rights. |
+| Browser and desktop control | Hermes has both. They run outside the sandbox and can act on websites and programs, so they stay off until such actions pass through approvals. |
+| MCP servers | Hermes has them. Off, because each server brings its own rights. To be allowed one by one per context. |
+| Native automations (cron) | Hermes has them. Off, until a scheduled task has the same status, limits and approvals as a job. |
+| `execute_code` | Hermes has it. Off, because its scripts start in a temporary folder and lose files. `python3` in the terminal does the same work. |
 
 ## Why there is no fork
 

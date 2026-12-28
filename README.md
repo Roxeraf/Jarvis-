@@ -8,7 +8,7 @@ JARVIS is an unmodified Hermes 1.1.2 plus one Hermes plugin and one local gatewa
 
 ## Start it
 
-You need git, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and macOS or Linux.
+You need git, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and macOS or Linux (with bubblewrap).
 [docs/SETUP.md](docs/SETUP.md) explains each step.
 
 ```sh
@@ -23,7 +23,6 @@ uv run jarvis hermes setup          # takes a few minutes the first time
 
 # 3. A model for each context, and your Claude account for coding
 uv run jarvis hermes private model
-uv run jarvis hermes business model
 claude auth login
 
 # 4. One repository that JARVIS may work on
@@ -37,9 +36,10 @@ uv run jarvis doctor                # in a second terminal
 ## What happens to a request
 
 1. You write or speak in a conversation. The gateway stores the message, then passes it to Hermes.
-2. Hermes answers, or proposes a job in an approved project. You approve the job.
+2. Hermes does the work itself when it can: it searches the web, writes files and runs commands in a sandboxed folder
+   of that conversation. For changes in an approved project it proposes a job, and you approve it.
 3. A worker (Claude Code) edits an isolated clone. It has no shell, and your own checkout is not touched.
-4. JARVIS commits the result, clones that commit freshly and runs your test command.
+4. JARVIS commits the result, clones that commit freshly and runs your test command in a sandbox without network.
 5. Codex reviews the change if the project names it as reviewer. Then Hermes judges the evidence.
 6. Your repository gets a branch `jarvis/<job id>`. Nothing is merged or pushed for you.
 

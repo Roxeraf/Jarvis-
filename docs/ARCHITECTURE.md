@@ -15,10 +15,12 @@ Hermes is the only agent. The gateway decides nothing about content. It stores, 
 | --- | --- |
 | `chat.py`, `hermes.py` | Stored messages, delivered to the Runs API once |
 | `jobs.py`, `workspace.py`, `process.py` | Job states, isolated clones, child processes |
-| `workers/` | Claude Code, Codex, simulated |
+| `sandbox.py` | Operating system isolation for workers, tests, git and Hermes' own shell |
+| `workers/` | Hermes, Claude Code, Codex, simulated |
+| `tasks.py` | Hermes' own work in the background |
 | `voice/` | `VoiceProvider`, simulated, Fish; the rules of a call |
 | `api.py` | HTTP, events, WebSocket, sign-in |
-| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with five tools |
+| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with six tools, and the terminal backend `jarvis-box` |
 
 ## Messages
 
@@ -39,19 +41,82 @@ Other ends are `needs_attention`, `failed` and `cancelled`.
 - Conversations and calls only refer to jobs. Closing them stops nothing.
 - The Hermes Kanban card follows the job. The gateway's ledger is the authority, because it holds the evidence.
 
+## Who does the work
+
+Two questions are kept apart. Which model thinks is a setting of Hermes (`jarvis hermes private model`) and of each
+worker (`model`). Who works is chosen per request:
+
+| Route | For | Evidence |
+| --- | --- | --- |
+| Hermes answers | Questions, research, small files | The conversation and its folder |
+| `hermes-task` | Longer work of the same kind, in the background | Changed files with digests, recorded by JARVIS |
+| `hermes` | Small and medium changes in a project | Commit, tests by JARVIS, verdict |
+| `claude-code` | Larger or difficult changes in a project | The same |
+| Combined | Hermes plans, a worker implements, Hermes judges the verified result | The same |
+
+Hermes chooses while it answers anyway, so routing costs no extra model call. It gives a reason, which the approval
+shows. A worker that the person names wins. The gateway then checks the choice against `config.toml`, without a model:
+`workers` of the project, the contexts of a worker's login, and `max_jobs_per_day`. A refused route is an error, and
+nothing else takes over. Codex only reviews when a project or the person names it.
+
+Coding jobs and tasks are rows of the same table with the same states, events, cancelling, guidance, retry and
+reports. A runner (`workers/base.py`) adds another kind of work. If a runner is not `repeatable`, an interrupted job
+ends as `needs_attention` instead of starting again. Before a Hermes run is started again, the earlier one is stopped.
+
+Usage is counted by the account that answered, as Hermes reports it. The estimate of Claude Code counts as covered by a
+subscription, unless an API key was passed on purpose. Hermes gets no fallback provider.
+
 ## Security rules
 
 - Private and business use separate Hermes processes, homes and keys. A client token lists its contexts, and
   everything outside them looks as if it does not exist.
-- Hermes gets the tools `jarvis`, `memory`, `session_search`, `skills` and `todo`. It has no shell or file access.
+- Hermes gets the tools `jarvis`, `web`, `file`, `terminal`, `memory`, `session_search`, `skills` and `todo`. Its
+  file and terminal tools run in the sandbox described below.
 - The token of the Hermes plugin can start a job only while Hermes answers a live message, and can never approve.
-- Claude Code runs with file tools only, limited to the clone. Codex runs read-only.
+- Claude Code runs with file tools only, limited to the clone.
 - Workers and tests start with a reduced environment without API keys.
 - Tokens are stored as hashes. The browser gets an `HttpOnly`, `SameSite=Strict` cookie. Origin and host are
   checked, and the content security policy allows no foreign or inline scripts.
 
-Known gap: project tests are programs that run with your user's rights, and could read your files. A container or
-a separate user account for tests should come before untrusted repositories.
+- The login of Claude Code and Codex belongs to the first context. Others need `contexts` in the worker's settings.
+- The business context is `locked`: `jarvis hermes business model` and other sign-in commands are refused.
+- A coding job of Hermes gets the file and terminal tools only. No web, no memory, no JARVIS tools.
+- Two contexts cannot approve the same repository or folders inside one another.
+
+## Isolation
+
+`sandbox.py` starts every process that runs foreign code or acts on a model's words in a box of the operating
+system: bubblewrap on Linux, Seatbelt (`sandbox-exec`) on macOS. A box starts empty and lists what is visible. It
+does not depend on a model behaving. If the box does not work on a computer, no job runs there.
+
+| Process | Sees | Writes | Network |
+| --- | --- | --- | --- |
+| Project tests | System programs, toolchains, a clean clone | That clone, an empty home, a temporary folder | None (`test_network`) |
+| Project setup | The same | The same | Yes (`setup_network`) |
+| Git on a clone that a worker had | The job's folder | The job's folder | None |
+| Claude Code | Its clone, its program, its own login and session state | The clone without `.git`, its session state | Yes |
+| Codex | As Claude Code, clone read-only. Not started on macOS, see below | Its login file | Yes |
+| Hermes' terminal and file tools | One folder per conversation, Hermes' skills | That folder | None |
+| Hermes as a coding worker | The clone of the job, Hermes' skills | The clone without `.git` | None |
+
+Not visible anywhere: `secrets.toml`, `config.toml`, the database, Hermes homes, other projects, other
+conversations, `~/.ssh` and the rest of your home folder. The environment has no keys, and no box can reach the
+Docker socket.
+
+- Git can start programs that a repository names in its settings. So after a worker had a clone, JARVIS uses git on
+  it only inside a box. The result reaches your repository as a bundle file.
+- Hermes runs its shell through its documented terminal backend interface. Without the `jarvis-box` plugin the
+  backend does not exist, and Hermes loses these tools instead of using your computer directly.
+- Claude Code needs its own login to work, so its box contains it. It has no shell there, and the setting that
+  allowed one is gone.
+- Codex runs commands in its own Seatbelt box, and macOS does not allow one box inside another. JARVIS therefore does
+  not start Codex on macOS.
+
+Limits: a box is not a virtual machine, and a flaw in the kernel would break it. Setup commands have a network and can
+send the project's code away; on Linux they also reach services on this computer. The Hermes process itself, its web
+tools and its model run outside a box. There is no limit on memory or disk use, only on time. On
+macOS, launchd still answers a program that speaks to it directly. It refused to say anything about an existing service,
+and `launchctl` is blocked.
 
 ## Voice
 
@@ -72,6 +137,7 @@ Send `Authorization: Bearer <token>`. All paths start with `/api/v1`. The gatewa
 | `POST /conversations/{id}/messages` | `{text, key}`. The key makes a repeat harmless |
 | `POST /messages/{id}/stop`, `/steer` | Change a running answer |
 | `GET, POST /jobs`, `GET /jobs/{id}` | Jobs with evidence and history |
+| `POST /tasks` | `{context, title, instructions, key}`. Work of Hermes itself, then seen under `/jobs` |
 | `POST /jobs/{id}/cancel`, `/steer`, `/retry` | Control a job |
 | `GET /evidence/{id}` | One full test output, diff or log |
 | `GET /approvals`, `POST /approvals/{id}` | `{approve: true}` |

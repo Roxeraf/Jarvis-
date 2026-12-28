@@ -15,10 +15,20 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import HERMES_COMMIT, HERMES_VERSION, __version__
+from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
+from .sandbox import check
 
 PORTS = 8652
+LOGIN_COMMANDS = ("model", "auth", "login", "setup", "portal", "connections")
+HERMES_SETTINGS = {
+    "terminal.backend": "jarvis_box",
+    "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "memory", "session_search", "skills", "todo"]',
+    # Installed by default, and not limited by the list above: tools for a paired phone.
+    "agent.disabled_toolsets": '["mobile_device"]',
+    "tools.tool_search.enabled": "off",
+    "fallback_providers": "[]",  # another account could cost money, so Hermes never changes to one by itself
+}
 
 
 def _quote(value: object) -> str:
@@ -115,6 +125,7 @@ def cmd_init(args: argparse.Namespace) -> None:
             f"label = {_quote({'private': 'Private', 'business': 'Business'}.get(name, name))}",
             f'hermes_url = "http://127.0.0.1:{PORTS + index}"',
             f"hermes_home = {_quote(home / 'hermes' / name)}",
+            *(["locked = true # no model and no login, see docs/SETUP.md"] if name == "business" else []),
             "",
         ]
     lines += ["[clients.web]", f'token_sha256 = "{hash_token(token)}"', f"contexts = {_quote(contexts)}", ""]
@@ -175,6 +186,8 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
                 "API_SERVER_KEY": context.hermes_key,
                 "JARVIS_GATEWAY_URL": f"http://127.0.0.1:{config.port}",
                 "JARVIS_TOOL_TOKEN": stored[f"hermes_tool_token_{name}"],
+                "JARVIS_FILES": str(config.files / name),
+                "JARVIS_WORKSPACES": str(config.workspaces),
             },
         )
         soul = context.hermes_home / "SOUL.md"
@@ -183,21 +196,17 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             soul.write_text(ours, "utf-8")
         elif soul.read_text("utf-8") != ours:
             print(f"  Kept your {soul}. Use --force to replace it with the JARVIS identity.")
-        plugin = context.hermes_home / "plugins" / "jarvis"
-        plugin.mkdir(parents=True, exist_ok=True)
-        for file in ("plugin.yaml", "__init__.py"):
-            shutil.copyfile(_assets() / "plugin" / "jarvis" / file, plugin / file)
-        _hermes(config, name, "plugins", "enable", "jarvis")
-        # Hermes plans and remembers; workers change code. So it gets no shell or file tools here.
-        _hermes(
-            config,
-            name,
-            "config",
-            "set",
-            "platform_toolsets.api_server",
-            '["jarvis", "memory", "session_search", "skills", "todo"]',
-        )
-        _hermes(config, name, "config", "set", "tools.tool_search.enabled", "off")
+        for item in ("jarvis", "jarvis-box"):
+            plugin = context.hermes_home / "plugins" / item
+            plugin.mkdir(parents=True, exist_ok=True)
+            for file in ("plugin.yaml", "__init__.py"):
+                shutil.copyfile(_assets() / "plugin" / item / file, plugin / file)
+            _hermes(config, name, "plugins", "enable", item)
+        shutil.copyfile(Path(sandbox.__file__), plugin / "sandbox.py")
+        # The shell, file and code tools of Hermes run in the sandbox of the jarvis-box plugin. Without that
+        # plugin the backend does not exist, and Hermes refuses the tools instead of using this machine.
+        for key, value in HERMES_SETTINGS.items():
+            _hermes(config, name, "config", "set", key, value)
         _hermes(config, name, "kanban", "init")
     print("\nNow choose a model for each context, for example:")
     for name in config.contexts:
@@ -215,7 +224,13 @@ def cmd_hermes(args: argparse.Namespace) -> None:
     config = load()
     if args.target not in config.contexts:
         raise ConfigError(f"Use `setup` or a context name: {', '.join(config.contexts)}")
-    env = {**os.environ, "HERMES_HOME": str(config.contexts[args.target].hermes_home)}
+    context = config.contexts[args.target]
+    if context.locked and any(word in LOGIN_COMMANDS for word in args.arguments[:2]):
+        raise ConfigError(
+            f"The {context.name} context is locked: it gets no model and no login until its separation is proven. "
+            f"To open it, set locked = false under [contexts.{context.name}] in config.toml."
+        )
+    env = {**os.environ, "HERMES_HOME": str(context.hermes_home)}
     raise SystemExit(subprocess.run([config.hermes_command, *args.arguments], env=env).returncode)
 
 
@@ -288,8 +303,9 @@ async def _doctor(config: Config) -> bool:
 
     jarvis = Jarvis(config)
     try:
-        good = True
+        good, detail = check(again=True)
         print(f"JARVIS {__version__}, configuration {config.home / 'config.toml'}")
+        print(f"  Isolation: {detail if good else 'not working, no job can run. ' + detail}")
         for name in config.contexts:
             status = await jarvis.hermes_status(name)
             good &= status["connected"]

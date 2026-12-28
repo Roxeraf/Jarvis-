@@ -337,6 +337,7 @@ class Store:
         dedupe_key: str,
         needs_approval: bool,
         conversation_id: str | None = None,
+        reason: str = "",
     ) -> tuple[dict, bool]:
         print_ = fingerprint(project, instructions)
         with self.tx() as db:
@@ -370,7 +371,7 @@ class Store:
             self.emit(
                 context,
                 "job.accepted",
-                {"title": title, "project": project, "worker": worker, "state": state},
+                {"title": title, "project": project, "worker": worker, "state": state, "reason": reason},
                 conversation=conversation_id,
                 job=jid,
             )
@@ -382,7 +383,7 @@ class Store:
                     ref=jid,
                     title=title,
                     detail=instructions,
-                    payload={"project": project, "worker": worker},
+                    payload={"project": project, "worker": worker, "reviewer": reviewer, "reason": reason},
                 )
         return self.job(jid), True
 

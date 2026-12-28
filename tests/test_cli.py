@@ -71,3 +71,12 @@ def test_mistakes_change_nothing(cli, tmp_path):
         with pytest.raises(AssertionError):
             cli(*args)
     assert (tmp_path / "home" / "config.toml").read_text() == before
+
+
+def test_the_business_context_gets_no_login(cli, tmp_path):
+    cli("init")
+    contexts = load(tmp_path / "home").contexts
+    assert contexts["business"].locked and not contexts["private"].locked
+    for command in ("model", "auth", "login"):
+        with pytest.raises(AssertionError, match="locked"):
+            cli("hermes", "business", command)

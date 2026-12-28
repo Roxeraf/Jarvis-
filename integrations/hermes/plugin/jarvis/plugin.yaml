@@ -10,4 +10,5 @@ provides_tools:
   - jarvis_job_status
   - jarvis_list_projects
   - jarvis_start_job
+  - jarvis_start_task
   - jarvis_steer_job

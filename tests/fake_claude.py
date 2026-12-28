@@ -14,7 +14,7 @@ if args == ["--version"]:
 if args == ["auth", "status"]:
     sys.exit(1 if Path(sys.argv[0]).with_name("signed-out").exists() else 0)
 
-record = Path(sys.argv[0]).with_name("calls.jsonl")
+record = Path(os.environ["CLAUDE_CONFIG_DIR"], "sessions", "calls.jsonl")
 session = args[args.index("--resume") + 1] if "--resume" in args else "11111111-2222-4333-8444-555555555555"
 
 

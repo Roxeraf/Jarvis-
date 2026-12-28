@@ -72,6 +72,15 @@ class JobBody(Body):
     instructions: str = Field(min_length=1, max_length=50_000)
     key: str = Key
     worker: str | None = None
+    reviewer: str | None = None
+    conversation_id: str | None = None
+
+
+class TaskBody(Body):
+    context: str
+    title: str = Field(min_length=1, max_length=120)
+    instructions: str = Field(min_length=1, max_length=50_000)
+    key: str = Key
     conversation_id: str | None = None
 
 
@@ -83,12 +92,22 @@ class DecisionBody(Body):
     approve: bool
 
 
+class HermesTaskBody(Body):
+    session_id: str = Field(max_length=200)
+    alt_session_id: str = Field(default="", max_length=200)
+    title: str = Field(min_length=1, max_length=300)
+    instructions: str = Field(min_length=1, max_length=50_000)
+
+
 class HermesJobBody(Body):
     session_id: str = Field(max_length=200)
     alt_session_id: str = Field(default="", max_length=200)
     project: str
     title: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=50_000)
+    worker: str = Field(default="", max_length=40)
+    reviewer: str = Field(default="", max_length=40)
+    reason: str = Field(default="", max_length=1000)
 
 
 @dataclass(frozen=True)
@@ -244,7 +263,7 @@ def evidence_view(row: dict, *, full: bool = False) -> dict:
     return view
 
 
-def project_view(project: Project) -> dict:
+def project_view(project: Project, workers: tuple[str, ...] = ()) -> dict:
     return {
         "slug": project.slug,
         "name": project.name,
@@ -254,6 +273,7 @@ def project_view(project: Project) -> dict:
         "base": project.base,
         "test_command": list(project.test_command),
         "worker": project.worker,
+        "workers": list(workers),
         "reviewer": project.reviewer or None,
         "approval": project.approval,
         "node": project.node,
@@ -333,15 +353,26 @@ def _usage(jarvis: Jarvis, names: list[str]) -> dict:
         "input_tokens": 0,
         "output_tokens": 0,
         "worker_runs": 0,
-        "worker_cost_estimate_usd": 0.0,
+        "worker_cost_estimate_usd": 0.0,  # the part that a subscription covers is only an estimate of its value
+        "worker_api_cost_usd": 0.0,
+        "by_provider": {},  # which account really answered, as Hermes reports it
     }
+
+    def book(runtime: dict | None, usage: dict | None) -> None:
+        name = (runtime or {}).get("provider") or "unknown"
+        entry = total["by_provider"].setdefault(name, {"runs": 0, "input_tokens": 0, "output_tokens": 0})
+        entry["runs"] += 1
+        for key in ("input_tokens", "output_tokens"):
+            entry[key] += (usage or {}).get(key) or 0
+
     marks = ",".join("?" * len(names))
     for row in jarvis.store.all(
-        "SELECT m.usage FROM messages m JOIN conversations c ON c.id=m.conversation_id"  # noqa: S608
+        "SELECT m.usage, m.runtime FROM messages m JOIN conversations c ON c.id=m.conversation_id"  # noqa: S608
         f" WHERE c.context IN ({marks}) AND m.usage IS NOT NULL",
         *names,
     ):
         total["messages"] += 1
+        book(row["runtime"], row["usage"])
         total["input_tokens"] += row["usage"].get("input_tokens") or 0
         total["output_tokens"] += row["usage"].get("output_tokens") or 0
     for row in jarvis.store.all(
@@ -351,14 +382,21 @@ def _usage(jarvis: Jarvis, names: list[str]) -> dict:
     ):
         if not row["meta"].get("simulated"):
             total["worker_runs"] += 1
-            total["worker_cost_estimate_usd"] += row["meta"].get("cost_estimate_usd") or 0
+            paid = (
+                "worker_api_cost_usd" if row["meta"].get("billing") == "api" else "worker_cost_estimate_usd"
+            )
+            total[paid] += row["meta"].get("cost_estimate_usd") or 0
+            if "runtime" in row["meta"]:
+                book(row["meta"]["runtime"], row["meta"].get("usage"))
     return total
 
 
 @router.get("/projects")
 async def projects(request: Request, who: Caller = Who) -> list[dict]:
     return [
-        project_view(p) for p in _jarvis(request).config.projects.values() if p.context in who.client.contexts
+        project_view(p, _jarvis(request).config.routes(p))
+        for p in _jarvis(request).config.projects.values()
+        if p.context in who.client.contexts
     ]
 
 
@@ -453,6 +491,37 @@ async def start_job(body: JobBody, request: Request, who: Caller = Who) -> dict:
             dedupe_key=f"client:{body.key}",
             conversation_id=cid,
             worker=body.worker,
+            reviewer=body.reviewer,
+            authorized=True,
+        )
+    return {**job_view(jarvis, job), "duplicate": not created}
+
+
+@router.post("/tasks", status_code=202)
+async def create_task(body: TaskBody, request: Request, who: Caller = Who) -> dict:
+    jarvis = _jarvis(request)
+    if body.context not in who.client.contexts:
+        raise NotFound("Context not found")
+    with jarvis.store.tx():
+        known = jarvis.store.one(
+            "SELECT conversation_id FROM jobs WHERE context=? AND dedupe_key=?",
+            body.context,
+            f"client:{body.key}",
+        )
+        cid = known["conversation_id"] if known else body.conversation_id
+        if cid is None:
+            cid = jarvis.store.create_conversation(body.context, body.title, None)["id"]
+        elif jarvis.store.conversation(cid)["context"] != body.context:
+            raise NotFound("Conversation not found")
+        job, created = jarvis.engine.submit_task(
+            runner="hermes-task",
+            context=body.context,
+            project=f"task:{cid}",
+            title=body.title,
+            instructions=body.instructions,
+            source=f"client:{who.client.name}",
+            dedupe_key=f"client:{body.key}",
+            conversation_id=cid,
             authorized=True,
         )
     return {**job_view(jarvis, job), "duplicate": not created}
@@ -673,7 +742,9 @@ def tool_view(jarvis: Jarvis, row: dict, *, detail: bool = False) -> dict:
 async def tool_projects(request: Request, context: Context = Ctx) -> dict:
     return {
         "projects": [
-            project_view(p) for p in _jarvis(request).config.projects.values() if p.context == context.name
+            project_view(p, _jarvis(request).config.routes(p))
+            for p in _jarvis(request).config.projects.values()
+            if p.context == context.name
         ]
     }
 
@@ -695,9 +766,36 @@ async def tool_start(body: HermesJobBody, request: Request, context: Context = C
         title=body.title,
         instructions=body.instructions,
         source="hermes",
+        worker=body.worker or None,
+        reviewer=body.reviewer or None,
+        reason=body.reason,
         dedupe_key=key,
         conversation_id=conv["id"],
         authorized=False,
+    )
+    return {**tool_view(jarvis, row), "duplicate": not created}
+
+
+@tools.post("/tasks", status_code=202)
+async def tool_task(body: HermesTaskBody, request: Request, context: Context = Ctx) -> dict:
+    """Hermes puts work of its own into the background. It gets no rights that it does not have in the chat."""
+    jarvis = _jarvis(request)
+    found = jarvis.store.active_user_message(body.session_id) or jarvis.store.active_user_message(
+        body.alt_session_id
+    )
+    if found is None or found[0]["context"] != context.name:
+        raise HTTPException(403, "Tasks can only be started while answering a request from the person")
+    conv, message = found
+    row, created = jarvis.engine.submit_task(
+        runner="hermes-task",
+        context=context.name,
+        project=f"task:{conv['id']}",
+        title=body.title,
+        instructions=body.instructions,
+        source="hermes",
+        dedupe_key=f"hermes:{message['id']}:{fingerprint('task', body.instructions)[:32]}",
+        conversation_id=conv["id"],
+        authorized=True,
     )
     return {**tool_view(jarvis, row), "duplicate": not created}
 

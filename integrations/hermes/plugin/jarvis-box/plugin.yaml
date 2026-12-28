@@ -1,0 +1,6 @@
+name: jarvis-box
+version: 0.2.0
+description: Runs Hermes' terminal, file and code tools in an operating system sandbox, one folder per conversation.
+author: JARVIS
+requires_env:
+  - JARVIS_FILES

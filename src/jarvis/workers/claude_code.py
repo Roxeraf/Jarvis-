@@ -8,17 +8,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
-import shlex
+import os
+import re
 import shutil
+import sys
 import uuid
 from pathlib import Path
 
 from ..config import WorkerConfig
 from ..process import Child, Output, clean_env, run, spawn
+from ..sandbox import Box, confine
 from .base import WorkerResult, WorkerRun
 
 STEER_POLL = 0.5
+# Folders in which Claude Code keeps its own running state. Its history of other projects is not among them.
+STATE = ("sessions", "session-env", "todos", "tasks", "statsig", "cache", "debug")
 
 
 def user_message(text: str) -> tuple[str, bytes]:
@@ -74,14 +80,6 @@ class ClaudeCodeWorker:
             "--permission-prompts",
             "none",
         ]
-        if self.config.allow_shell and job.test_command:
-            tools.append("Bash")
-            argv += [
-                "--allowedTools",
-                f"Bash({shlex.join(job.test_command)})",
-                "Bash(git diff *)",
-                "Bash(git status *)",
-            ]
         argv += ["--tools", ",".join(tools)]
         if self.config.model:
             argv += ["--model", self.config.model]
@@ -91,9 +89,37 @@ class ClaudeCodeWorker:
             argv += ["--resume", job.resume]
         return argv
 
+    def box(self, job: WorkerRun) -> Box:
+        """The job's own folders, plus the program, its login and the state of this one session.
+
+        Claude Code has no shell here. Its login must be readable for it to work, so a command that a model
+        chooses must never run in this box.
+        """
+        program = Path(shutil.which(self.config.command) or self.config.command).resolve()
+        custom = os.environ.get("CLAUDE_CONFIG_DIR")
+        state = Path(custom) if custom else Path.home() / ".claude"
+        settings = state / ".claude.json" if custom else Path.home() / ".claude.json"
+        own = [state / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(job.cwd)), *(state / s for s in STATE)]
+        for folder in own:
+            folder.mkdir(parents=True, exist_ok=True)
+        files = [f for f in state.iterdir() if f.is_file() and f.name not in ("history.jsonl", settings.name)]
+        login = [f for f in files if f.name == ".credentials.json"]
+        return dataclasses.replace(
+            job.box,
+            home=Path.home(),
+            read=(*job.box.read, program.parent if "node_modules" in program.parts else program, *files),
+            write=(*job.box.write, *own, *login),
+            siblings=(settings,),
+            network="full",
+            keychain=sys.platform == "darwin",
+        )
+
     async def implement(self, job: WorkerRun) -> WorkerResult:
         try:
-            child = await spawn(self.argv(job), job.cwd, self._env(), stdin=True, merge_stderr=False)
+            argv, env = confine(self.argv(job), self.box(job), job.cwd, self._env())
+            # Otherwise it uses /tmp/claude-<uid>, which holds files of the person's other sessions and stays shut.
+            env["CLAUDE_CODE_TMPDIR"] = str(job.box.temp)
+            child = await spawn(argv, job.cwd, env, stdin=True, merge_stderr=False)
         except OSError as exc:
             return WorkerResult(False, "", "", error=f"Claude Code could not start: {exc}")
         job.on_start(child)
@@ -181,6 +207,7 @@ class ClaudeCodeWorker:
             "turns": result.get("num_turns"),
             "cost_estimate_usd": result.get("total_cost_usd"),
             "usage": result.get("usage"),
+            "billing": "api" if any("KEY" in name for name in self.config.pass_env) else "subscription",
             "denied_tools": [d.get("tool_name") for d in result.get("permission_denials") or []],
         }
         if result.get("is_error") or result.get("subtype") != "success" or code:
