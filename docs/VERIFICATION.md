@@ -54,12 +54,12 @@ Hermes accepted the evidence. Claude Code estimated it at $0.06; it used a subsc
 
 ```
                                    Linux        Mac
-real Hermes 1.1.2, scripted model  14 passed    13 passed
-all other tests                    87 passed    80 passed
+real Hermes 1.1.2, scripted model  14 passed    14 passed
+all other tests                    87 passed    86 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The Mac numbers belong to the commit before Hermes' background tasks were added. The web test ran on Linux only.
+The web test ran on Linux only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
 
 ## Not verified
 
