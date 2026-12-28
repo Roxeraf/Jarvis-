@@ -161,6 +161,19 @@ def _hermes_version(config: Config) -> str | None:
 def cmd_hermes_setup(args: argparse.Namespace) -> None:
     """Prepare one separate Hermes home per context through the documented Hermes commands."""
     config = load()
+    for name, context in config.contexts.items():
+        # A Hermes from the installer keeps its Python packages per home, and starts in a new one only after this.
+        try:
+            first = subprocess.run(
+                [config.hermes_command, "--version"],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "HERMES_HOME": str(context.hermes_home)},
+            )
+        except OSError:
+            break  # reported below
+        if first.returncode and "hermes pm repair" in first.stderr:
+            _hermes(config, name, "pm", "repair")
     version = _hermes_version(config)
     if version is None:
         raise ConfigError(
