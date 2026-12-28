@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 from ..config import WorkerConfig
 from ..process import clean_env, run
+from ..sandbox import Box, confine
 from .base import Review, WorkerRun
 
 SCHEMA = {
@@ -45,7 +49,27 @@ class CodexReviewer:
     def _env(self) -> dict[str, str]:
         return clean_env(("CODEX_HOME", *self.config.pass_env))
 
+    def box(self, job: WorkerRun) -> Box:
+        program = Path(shutil.which(self.config.command) or self.config.command).resolve()
+        state = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        files = (
+            [f for f in state.iterdir() if f.is_file() and f.name != "history.jsonl"]
+            if state.is_dir()
+            else []
+        )
+        return dataclasses.replace(
+            job.box,
+            home=Path.home(),
+            read=(*job.box.read, program.parent if "node_modules" in program.parts else program, *files),
+            write=(*job.box.write, *(f for f in files if f.name == "auth.json")),
+            network="full",
+        )
+
     async def available(self) -> tuple[bool, str]:
+        if sys.platform == "darwin":
+            # Codex runs commands in its own Seatbelt sandbox, and macOS does not allow one inside another.
+            # Its sandbox alone would let those commands read every file of this account.
+            return False, "Codex cannot be isolated on macOS yet, so JARVIS does not start it"
         path = shutil.which(self.config.command)
         if not path:
             return False, f"`{self.config.command}` is not installed"
@@ -81,13 +105,14 @@ class CodexReviewer:
         return [*argv, "--", job.prompt]
 
     async def review(self, job: WorkerRun) -> Review:
-        with tempfile.TemporaryDirectory(prefix="jarvis-review-") as folder:
+        with tempfile.TemporaryDirectory(prefix="review-", dir=job.box.temp) as folder:
             schema, answer = Path(folder, "schema.json"), Path(folder, "answer.json")
             schema.write_text(json.dumps(SCHEMA), "utf-8")
+            argv, env = confine(self.argv(job, schema, answer), self.box(job), job.cwd, self._env())
             code, out = await run(
-                self.argv(job, schema, answer),
+                argv,
                 job.cwd,
-                self._env(),
+                env,
                 limit_seconds=job.limit_seconds,
                 on_start=job.on_start,
             )

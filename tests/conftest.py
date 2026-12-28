@@ -104,6 +104,9 @@ def hermes():
 
 def write_config(home: Path, repo: Path, extra: str = "", *, second_repo: Path | None = None) -> None:
     home.mkdir(exist_ok=True)
+    business = home.parent / "business-repo"
+    if not business.exists():
+        make_repo(business)
     check = json.dumps([sys.executable, "-c", CHECK])
     (home / "secrets.toml").write_text(
         "".join(
@@ -142,7 +145,7 @@ approval = "auto"
 test_command = {check}
 [projects.untested]
 context = "business"
-repo = {json.dumps(str(repo))}
+repo = {json.dumps(str(business))}
 worker = "simulated"
 {extra}
 """)

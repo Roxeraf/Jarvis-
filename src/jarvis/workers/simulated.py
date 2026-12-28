@@ -8,6 +8,7 @@ Markers in the instructions choose its behaviour: [sim:slow=SECONDS], [sim:fail]
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import re
 import sys
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 
 from ..process import Output, clean_env, spawn
+from ..sandbox import confine
 from .base import Review, WorkerResult, WorkerRun
 
 MARKER = re.compile(r"\[sim:([a-z-]+)(?:=([\d.]+))?\]")
@@ -32,9 +34,14 @@ class SimulatedWorker:
         return True, "Simulated. No model is used."
 
     async def implement(self, job: WorkerRun) -> WorkerResult:
-        env = clean_env(PYTHONPATH=str(Path(__file__).resolve().parents[2]))
+        package = Path(__file__).resolve().parents[1]
+        env = clean_env(PYTHONPATH=str(package.parent))
+        read = (*job.box.read, package, Path(sys.prefix), Path(sys.base_prefix))
         program = "import sys; from jarvis.workers.simulated import main; sys.exit(main())"
-        child = await spawn([sys.executable, "-c", program], job.cwd, env, stdin=True)
+        argv, env = confine(
+            [sys.executable, "-c", program], dataclasses.replace(job.box, read=read), job.cwd, env
+        )
+        child = await spawn(argv, job.cwd, env, stdin=True)
         job.on_start(child)
         log = Output()
 

@@ -13,11 +13,13 @@ import logging
 import re
 import shlex
 import time
+from pathlib import Path
 
 from .chat import ChatService
 from .config import Config, Project
 from .hermes import HermesError, KanbanBoard
 from .process import Child, clean_env, kill_tree, run
+from .sandbox import Box, SandboxError, check, confine, program_paths
 from .store import ACTIVE_JOB_STATES, FINAL_JOB_STATES, Conflict, Store
 from .workers import Reviewer, Worker, WorkerRun
 from .workspace import Change, Workspace, WorkspaceError
@@ -134,7 +136,7 @@ class JobEngine:
                     "The gateway shut down. The job continues after the next start.",
                     attempt=job["attempt"] - 1,
                 )
-        except WorkspaceError as exc:
+        except (WorkspaceError, SandboxError) as exc:
             self._finish(jid, "failed", str(exc))
         except Exception:
             log.exception("Job %s failed", jid)
@@ -258,12 +260,13 @@ class JobEngine:
         return steers
 
     def _worker_run(
-        self, job: dict, project: Project, prompt: str, cwd, resume: str | None = None
+        self, job: dict, project: Project, prompt: str, cwd: Path, box: Box, resume: str | None = None
     ) -> WorkerRun:
         jid = job["id"]
         return WorkerRun(
             job_id=jid,
             cwd=cwd,
+            box=box,
             prompt=prompt,
             limit_seconds=project.timeout_seconds,
             test_command=project.test_command,
@@ -286,6 +289,10 @@ class JobEngine:
         if worker is None:
             self._finish(jid, "failed", f"The worker {job['worker']!r} is not enabled")
             return
+        safe, reason = await asyncio.to_thread(check)
+        if not safe:
+            self._finish(jid, "failed", f"JARVIS runs no jobs without isolation. {reason}")
+            return
         ready, reason = await worker.available()
         if not ready:
             self._finish(jid, "failed", f"The worker {job['worker']} is not available: {reason}")
@@ -296,10 +303,11 @@ class JobEngine:
         work = await space.prepare(base)
 
         prompt = self._worker_prompt(job, project)
+        box = space.box(work, read=project.read, locked=(work / ".git",))
         resume = None
         while True:
             job = self.store.job(jid)
-            result = await worker.implement(self._worker_run(job, project, prompt, work, resume))
+            result = await worker.implement(self._worker_run(job, project, prompt, work, box, resume))
             self._drop_undelivered(jid)
             self.store.update_job(
                 jid, pid=None, worker_session=result.session, summary=result.summary[:4000] or None
@@ -387,12 +395,15 @@ class JobEngine:
         jid = job["id"]
         self.store.update_job(jid, "job.testing", state="testing")
         folder = await space.clean_checkout(change.commit)
-        env = clean_env(CI="1")
+
+        def boxed(command: tuple[str, ...], network: str) -> tuple[list[str], Path, dict[str, str]]:
+            box = space.box(folder, read=(*project.read, *program_paths(command)), network=network)
+            argv, env = confine(command, box, folder, clean_env(CI="1"))
+            return argv, folder, env
+
         if project.setup_command:
             code, output = await run(
-                project.setup_command,
-                folder,
-                env,
+                *boxed(project.setup_command, project.setup_network),
                 limit_seconds=project.timeout_seconds,
                 on_start=lambda child: self._started(jid, child),
             )
@@ -410,9 +421,7 @@ class JobEngine:
                 return False, output
         started = time.monotonic()
         code, output = await run(
-            project.test_command,
-            folder,
-            env,
+            *boxed(project.test_command, project.test_network),
             limit_seconds=project.timeout_seconds,
             on_start=lambda child: self._started(jid, child),
         )
@@ -426,7 +435,12 @@ class JobEngine:
                 command=shlex.join(project.test_command),
                 exit_code=code,
                 commit=change.commit,
-                meta={"seconds": round(time.monotonic() - started, 2), "clean_clone": True},
+                meta={
+                    "seconds": round(time.monotonic() - started, 2),
+                    "clean_clone": True,
+                    "isolated": check()[1],
+                    "network": project.test_network,
+                },
             )
         return code == 0, output
 
@@ -456,7 +470,9 @@ class JobEngine:
             "Check that the change does what the task asks, is correct and safe, stays in scope, and that its tests "
             "really test the behaviour and were not weakened. Use `blocking` only for problems that must be fixed."
         )
-        review = await reviewer.review(self._worker_run(job, project, prompt, folder))
+        review = await reviewer.review(
+            self._worker_run(job, project, prompt, folder, space.box(folder, locked=(folder,)))
+        )
         findings = "\n".join(
             f"[{f['severity']}] {f['file']}: {f['detail']}" for f in review.meta.get("findings", [])
         )

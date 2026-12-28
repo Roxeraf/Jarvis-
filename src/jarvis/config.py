@@ -14,6 +14,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .sandbox import NETWORKS
+
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
@@ -65,12 +67,14 @@ class Project:
     approval: str = "ask"  # "ask": jobs proposed by the assistant wait for a person. "auto": they run.
     node: str = "local"
     timeout_seconds: int = 1800
+    read: tuple[Path, ...] = ()  # more folders that its jobs may read, such as a toolchain
+    setup_network: str = "full"
+    test_network: str = "none"
 
 
 @dataclass(frozen=True)
 class WorkerConfig:
     command: str
-    allow_shell: bool = False
     pass_env: tuple[str, ...] = ()
     max_budget_usd: float | None = None
     model: str = ""
@@ -145,13 +149,47 @@ def _slug(value: str, where: str) -> str:
 
 
 def _worker(raw: dict, command: str) -> WorkerConfig:
+    if raw.get("allow_shell"):
+        raise ConfigError(
+            f"workers.{command}.allow_shell is no longer supported: commands would run beside the login of "
+            f"{command}. JARVIS runs the tests itself. Remove the setting."
+        )
     return WorkerConfig(
         command=raw.get("command", command),
-        allow_shell=bool(raw.get("allow_shell", False)),
         pass_env=tuple(raw.get("pass_env", ())),
         max_budget_usd=raw.get("max_budget_usd"),
         model=raw.get("model", ""),
     )
+
+
+def _check_separation(home: Path, contexts: dict[str, Context], projects: dict[str, Project]) -> None:
+    """No project may see secrets, another project or a repository of another context."""
+
+    def overlap(a: Path, b: Path) -> bool:
+        a, b = a.resolve(), b.resolve()
+        return a.is_relative_to(b) or b.is_relative_to(a)
+
+    person = Path.home()
+    secret = [home, *(c.hermes_home for c in contexts.values())]
+    secret += [
+        person / name for name in (".hermes", ".ssh", ".aws", ".gnupg", ".config", ".claude", ".codex")
+    ]
+    for project in projects.values():
+        for other in projects.values():
+            if other.context != project.context and overlap(project.repo, other.repo):
+                raise ConfigError(
+                    f"Projects {project.slug} and {other.slug} share files across the contexts "
+                    f"{project.context} and {other.context}. Use separate clones."
+                )
+        others = [p.repo for p in projects.values() if p.repo.resolve() != project.repo.resolve()]
+        for path in project.read:
+            if not path.is_absolute():
+                raise ConfigError(f"Project {project.slug}: read must list absolute paths")
+            for taboo in (*secret, *others):
+                if overlap(path, taboo):
+                    raise ConfigError(
+                        f"Project {project.slug}: read may not include {path}, because of {taboo}"
+                    )
 
 
 def read_secrets(home: Path) -> dict[str, str]:
@@ -221,7 +259,13 @@ def load(home: Path | None = None) -> Config:
             reviewer=item.get("reviewer", ""),
             approval=item.get("approval", "ask"),
             timeout_seconds=int(item.get("timeout_seconds", 1800)),
+            read=tuple(Path(p).expanduser() for p in _argv(item.get("read"), f"projects.{slug}.read")),
+            setup_network=item.get("setup_network", "full"),
+            test_network=item.get("test_network", "none"),
         )
+        if not {projects[slug].setup_network, projects[slug].test_network} <= set(NETWORKS):
+            raise ConfigError(f"Project {slug}: a network setting must be one of {', '.join(NETWORKS)}")
+    _check_separation(home, contexts, projects)
 
     server = raw.get("server", {})
     host = server.get("host", "127.0.0.1")

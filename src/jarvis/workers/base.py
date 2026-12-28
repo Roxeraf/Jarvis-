@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Protocol
 
 from ..process import Child
+from ..sandbox import Box
 
 
 @dataclass
 class WorkerRun:
     job_id: str
     cwd: Path
+    box: Box  # what the worker may touch. A worker adds only what its own program needs.
     prompt: str
     limit_seconds: float
     test_command: tuple[str, ...]

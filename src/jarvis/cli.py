@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import HERMES_COMMIT, HERMES_VERSION, __version__
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
+from .sandbox import check
 
 PORTS = 8652
 
@@ -288,8 +289,9 @@ async def _doctor(config: Config) -> bool:
 
     jarvis = Jarvis(config)
     try:
-        good = True
+        good, detail = check(again=True)
         print(f"JARVIS {__version__}, configuration {config.home / 'config.toml'}")
+        print(f"  Isolation: {detail if good else 'not working, no job can run. ' + detail}")
         for name in config.contexts:
             status = await jarvis.hermes_status(name)
             good &= status["connected"]
