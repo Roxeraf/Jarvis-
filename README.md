@@ -51,6 +51,7 @@ Hermes accepted. What a worker says about its own work is stored but decides not
 - [Capability map](docs/CAPABILITY_MAP.md): what Hermes does natively, what is added here, what does not exist yet
 - [Setup](docs/SETUP.md): installation, accounts, projects, phone access, voice
 - [Architecture](docs/ARCHITECTURE.md): parts, states, security rules, API for other clients
+- [Test computers](docs/NOCA.md): browser and desktop of a throwaway machine through NVIDIA NOCA, optional
 - [Verification](docs/VERIFICATION.md): what was tested, how, and what was not
 
 ## Development

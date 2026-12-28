@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import os
 import re
 import tomllib
@@ -75,6 +76,34 @@ class Project:
     reviewers: tuple[str, ...] = ()
 
 
+CAPABILITIES = ("see", "control", "browser", "files", "terminal")
+CONTROLLER = {
+    "see": "computer",
+    "control": "computer",
+    "browser": "browser",
+    "files": "terminal",
+    "terminal": "terminal",
+}
+
+
+@dataclass(frozen=True)
+class Target:
+    """A machine that JARVIS may control through NOCA. Only this file can name one."""
+
+    slug: str
+    name: str
+    context: str
+    host: str
+    ports: dict[str, int]  # controller -> port
+    ca: Path
+    token: str = field(repr=False)
+    capabilities: frozenset[str] = frozenset()
+    ask_each: frozenset[str] = frozenset({"terminal"})  # every single use waits for the person
+    folder: str = "/home/agent/work"  # the only folder for the file tools
+    max_operations: int = 60
+    max_minutes: int = 15
+
+
 @dataclass(frozen=True)
 class WorkerConfig:
     command: str
@@ -109,6 +138,7 @@ class Config:
     codex: WorkerConfig
     hermes_worker: WorkerConfig
     voice: VoiceConfig
+    targets: dict[str, Target] = field(default_factory=dict)
     enable_simulated: bool = False
     max_parallel_jobs: int = 2
     max_attempts: int = 2
@@ -189,6 +219,60 @@ def _worker(raw: dict, command: str, contexts: tuple[str, ...]) -> WorkerConfig:
         contexts=tuple(raw.get("contexts", contexts)),
         max_jobs_per_day=int(raw.get("max_jobs_per_day", 0)),
     )
+
+
+def _targets(raw: dict, contexts: dict[str, Context], secrets: dict[str, str]) -> dict[str, Target]:
+    targets: dict[str, Target] = {}
+    used: dict[tuple[str, int], str] = {}
+    for slug, item in raw.items():
+        _slug(slug, "Target")
+        where = f"Target {slug}"
+        if item.get("context") not in contexts:
+            raise ConfigError(f"{where} names an unknown context: {item.get('context')!r}")
+        if item.get("disposable") is not True:
+            raise ConfigError(
+                f"{where}: this version controls only throwaway test machines. Set disposable = true if this is one."
+            )
+        host = item.get("host", "127.0.0.1")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ConfigError(f"{where}: host must be an IP address") from exc
+        if not (address.is_loopback or address.is_private) or address.is_unspecified:
+            raise ConfigError(f"{where}: {host} is not a private address. Controllers must not be public.")
+        capabilities = frozenset(item.get("capabilities", ()))
+        ask_each = frozenset(item.get("ask_each", ("terminal",)))
+        if unknown := (capabilities | ask_each) - set(CAPABILITIES):
+            raise ConfigError(f"{where} names unknown capabilities: {', '.join(sorted(unknown))}")
+        if not capabilities:
+            raise ConfigError(f"{where} needs capabilities, some of: {', '.join(CAPABILITIES)}")
+        ports = {"computer": 8000, "browser": 8001, "terminal": 8002, **item.get("ports", {})}
+        ports = {name: ports[name] for name in sorted({CONTROLLER[c] for c in capabilities} | {"terminal"})}
+        for port in ports.values():
+            if other := used.get((host, port)):
+                raise ConfigError(f"{where} and {other} are the same machine. Name it once.")
+            used[(host, port)] = slug
+        folder = item.get("folder", Target.folder)
+        if not folder.startswith("/") or ".." in folder.split("/") or folder.rstrip("/") == "":
+            raise ConfigError(f"{where}: folder must be an absolute path below /")
+        token = secrets.get(f"target_token_{slug}", "")
+        if not token:
+            raise ConfigError(f"secrets.toml has no target_token_{slug}")
+        targets[slug] = Target(
+            slug=slug,
+            name=item.get("name", slug),
+            context=item["context"],
+            host=host,
+            ports=ports,
+            ca=Path(item["ca"]).expanduser() if item.get("ca") else Path(),
+            token=token,
+            capabilities=capabilities,
+            ask_each=ask_each,
+            folder=folder.rstrip("/"),
+            max_operations=int(item.get("max_operations", 60)),
+            max_minutes=int(item.get("max_minutes", 15)),
+        )
+    return targets
 
 
 def _check_separation(home: Path, contexts: dict[str, Context], projects: dict[str, Project]) -> None:
@@ -333,6 +417,7 @@ def load(home: Path | None = None) -> Config:
             voice_id=voice.get("voice_id", ""),
             url=voice.get("url", VoiceConfig.url),
         ),
+        targets=_targets(raw.get("targets", {}), contexts, secrets),
         enable_simulated=bool(raw.get("workers", {}).get("simulated", {}).get("enabled", False)),
         max_parallel_jobs=int(jobs.get("max_parallel", 2)),
         max_attempts=int(jobs.get("max_attempts", 2)),

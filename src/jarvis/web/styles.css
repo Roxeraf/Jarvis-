@@ -126,3 +126,4 @@ form.task { display: grid; gap: .9rem; }
   .page { padding: 2rem 2rem 3rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.shot { display: block; max-width: 100%; height: auto; margin: 8px 0; }

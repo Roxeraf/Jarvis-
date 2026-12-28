@@ -34,6 +34,7 @@ older (0.19.0), so install Hermes from the commit.
 | Projects bound to approved repositories | No such rule | Project list in `config.toml` |
 | Several clients with limited rights | One API key has full access | One token per device, limited to contexts |
 | Reopen a client without a gap | Run events are not a lasting log | Event log with replay |
+| Screen, browser and terminal of a test machine | Hermes' own computer control acts on this computer and outside the sandbox | NVIDIA NOCA's controllers behind the rules of the gateway, see [NOCA.md](NOCA.md) |
 | Phone-like conversation | `realtime_voice` is false in the API | `VoiceProvider`, simulated and Fish Duplex |
 
 ## Not supported yet
@@ -43,7 +44,8 @@ older (0.19.0), so install Hermes from the commit.
 | Native iPhone app | Planned. The API it needs exists. |
 | CarPlay | Planned. Needs an entitlement from Apple and a voice-first design of its own. |
 | Workers on other computers | Planned. Projects have a `node` field that only accepts `local`. |
-| Browser and desktop control | Hermes has both. They run outside the sandbox and can act on websites and programs, so they stay off until such actions pass through approvals. |
+| Browser and desktop control of your own computer | Hermes has both. They run outside the sandbox and can act on websites and programs, so they stay off until such actions pass through approvals. |
+| NOCA's own agent as a worker | Designed in [NOCA.md](NOCA.md#design-of-the-noca-native-worker), not built. |
 | MCP servers | Hermes has them. Off, because each server brings its own rights. To be allowed one by one per context. |
 | Native automations (cron) | Hermes has them. Off, until a scheduled task has the same status, limits and approvals as a job. |
 | `execute_code` | Hermes has it. Off, because its scripts start in a temporary folder and lose files. `python3` in the terminal does the same work. |

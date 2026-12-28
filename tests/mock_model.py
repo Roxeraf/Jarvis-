@@ -7,6 +7,11 @@ import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+try:
+    from .scripted_desk import next_step
+except ImportError:  # started as a program
+    from scripted_desk import next_step
+
 
 def text_of(message: dict) -> str:
     content = message.get("content") or ""
@@ -19,6 +24,8 @@ def think(body: dict) -> dict:
     tools = {t["function"]["name"] for t in body.get("tools", [])}
     last = messages[-1]
     text = text_of(last)
+    if step := next_step(messages, text_of):
+        return step
     if last["role"] == "tool":
         if "awaiting_approval" in text:
             return {"content": "I prepared the task. It starts as soon as you approve it."}

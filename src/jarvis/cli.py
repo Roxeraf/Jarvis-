@@ -15,6 +15,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import httpx
+
 from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
 from .sandbox import check
@@ -161,6 +163,19 @@ def _hermes_version(config: Config) -> str | None:
 def cmd_hermes_setup(args: argparse.Namespace) -> None:
     """Prepare one separate Hermes home per context through the documented Hermes commands."""
     config = load()
+    for name, context in config.contexts.items():
+        # A Hermes from the installer keeps its Python packages per home, and starts in a new one only after this.
+        try:
+            first = subprocess.run(
+                [config.hermes_command, "--version"],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "HERMES_HOME": str(context.hermes_home)},
+            )
+        except OSError:
+            break  # reported below
+        if first.returncode and "hermes pm repair" in first.stderr:
+            _hermes(config, name, "pm", "repair")
     version = _hermes_version(config)
     if version is None:
         raise ConfigError(
@@ -196,7 +211,12 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             soul.write_text(ours, "utf-8")
         elif soul.read_text("utf-8") != ours:
             print(f"  Kept your {soul}. Use --force to replace it with the JARVIS identity.")
-        for item in ("jarvis", "jarvis-box"):
+        controls = any(t.context == name for t in config.targets.values())
+        for item in ("jarvis", "jarvis-computer", "jarvis-box"):
+            if item == "jarvis-computer" and not controls:
+                if (context.hermes_home / "plugins" / item).exists():
+                    _hermes(config, name, "plugins", "disable", item)
+                continue
             plugin = context.hermes_home / "plugins" / item
             plugin.mkdir(parents=True, exist_ok=True)
             for file in ("plugin.yaml", "__init__.py"):
@@ -280,6 +300,16 @@ def cmd_project_add(args: argparse.Namespace) -> None:
     print(f"Approved {slug} in the {args.context} context. Restart `jarvis up` to use it.")
     if not args.test:
         print("Without --test JARVIS cannot verify changes, so jobs will end as `needs_attention`.")
+
+
+def cmd_noca_fetch(args: argparse.Namespace) -> None:
+    from .computer.release import ReleaseError, fetch
+
+    try:
+        folder = fetch(jarvis_home() / "noca", args.architecture)
+    except (ReleaseError, OSError, httpx.HTTPError) as exc:
+        raise ConfigError(f"NOCA was not installed: {exc}") from exc
+    print(f"NVIDIA's signature is valid. The controllers are in {folder}")
 
 
 def cmd_client_add(args: argparse.Namespace) -> None:
@@ -444,6 +474,15 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("name")
     add.add_argument("--context", action="append")
     add.set_defaults(run=cmd_client_add)
+
+    noca = commands.add_parser("noca", help="controllers for a test machine").add_subparsers(
+        required=True, metavar="action"
+    )
+    fetch = noca.add_parser("fetch", help="download the pinned controllers and check their signature")
+    fetch.add_argument(
+        "--architecture", choices=("x86_64", "arm64"), default="x86_64", help="of the test machine"
+    )
+    fetch.set_defaults(run=cmd_noca_fetch)
 
     commands.add_parser("doctor", help="check every connection").set_defaults(run=cmd_doctor)
     commands.add_parser("serve", help="start only the JARVIS gateway").set_defaults(run=cmd_serve)

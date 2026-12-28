@@ -9,6 +9,7 @@ import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import (
@@ -22,13 +23,14 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import HERMES_VERSION, __version__
 from .app import Jarvis
+from .computer.operations import Refused
 from .config import LOOPBACK, Client, Context, Project
 from .hermes import HermesError
 from .store import FINAL_JOB_STATES, Conflict, NotFound, Subscription, fingerprint
@@ -108,6 +110,32 @@ class HermesJobBody(Body):
     worker: str = Field(default="", max_length=40)
     reviewer: str = Field(default="", max_length=40)
     reason: str = Field(default="", max_length=1000)
+
+
+class HermesBody(Body):
+    session_id: str = Field(max_length=200)
+    alt_session_id: str = Field(default="", max_length=200)
+
+
+class ComputerJobBody(HermesBody):
+    title: str = Field(min_length=1, max_length=300)
+    goal: str = Field(min_length=1, max_length=8000)
+    capabilities: list[str] = Field(min_length=1, max_length=10)
+    result_file: str = Field(min_length=1, max_length=500)
+    must_contain: list[str] = Field(min_length=1, max_length=20)
+
+
+class OperationBody(HermesBody):
+    # Typed text and file content must arrive exactly as Hermes wrote it.
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+    operation: str = Field(max_length=60)
+    arguments: dict = {}
+
+
+class ReconcileBody(HermesBody):
+    operation: str = Field(max_length=60)
+    finding: Literal["applied", "not_applied", "partly_applied"]
+    note: str = Field(min_length=1, max_length=2000)
 
 
 @dataclass(frozen=True)
@@ -573,6 +601,36 @@ async def evidence(eid: str, request: Request, who: Caller = Who) -> dict:
     return evidence_view(row, full=True)
 
 
+@router.get("/evidence/{eid}/image")
+async def evidence_image(eid: str, request: Request, who: Caller = Who) -> FileResponse:
+    jarvis = _jarvis(request)
+    row = jarvis.store.one("SELECT * FROM evidence WHERE id=?", eid)
+    if row is None:
+        raise NotFound("Evidence not found")
+    _job(jarvis, who.client.contexts, row["job_id"])
+    return FileResponse(jarvis.computer.picture(row), media_type="image/png")
+
+
+@router.get("/computers")
+async def computers(request: Request, who: Caller = Who) -> list[dict]:
+    jarvis = _jarvis(request)
+    return [
+        {**jarvis.computer.view(t), "context": t.context}
+        for t in jarvis.config.targets.values()
+        if t.context in who.client.contexts
+    ]
+
+
+@router.post("/computers/{slug}/rebuilt")
+async def computer_rebuilt(slug: str, request: Request, who: Caller = Who) -> dict:
+    """The person says that the machine was thrown away and started fresh, so old open questions are void."""
+    jarvis = _jarvis(request)
+    target = jarvis.config.targets.get(slug)
+    if target is None or target.context not in who.client.contexts:
+        raise NotFound("Computer not found")
+    return {"settled": jarvis.computer.forget(slug)}
+
+
 @router.get("/approvals")
 async def approvals(request: Request, who: Caller = Who) -> list[dict]:
     return _jarvis(request).store.approvals(who.client.contexts)
@@ -588,6 +646,8 @@ async def decide(aid: str, body: DecisionBody, request: Request, who: Caller = W
         raise Conflict(f"Already {row['state']}")
     if row["kind"] == "job":
         jarvis.engine.decide(row, body.approve, who.client.name)
+    elif row["kind"] == "computer_op":
+        jarvis.computer.decide(row, body.approve, who.client.name)
     else:
         await jarvis.chat.answer_approval(row, body.approve)
         jarvis.store.settle_approval(aid, "approved" if body.approve else "declined", who.client.name)
@@ -828,6 +888,75 @@ async def tool_cancel(jid: str, request: Request, context: Context = Ctx) -> dic
     return tool_view(jarvis, row)
 
 
+def _asking(jarvis: Jarvis, context: Context, body: HermesBody) -> list[dict]:
+    """The conversations of this context that the calling Hermes session belongs to."""
+    rows = [
+        jarvis.store.one("SELECT * FROM conversations WHERE session_id=? AND context=?", sid, context.name)
+        for sid in (body.session_id, body.alt_session_id)
+        if sid
+    ]
+    return [row for row in rows if row]
+
+
+@tools.get("/computers")
+async def tool_computers(request: Request, context: Context = Ctx) -> dict:
+    jarvis = _jarvis(request)
+    return {
+        "computers": [
+            jarvis.computer.view(t) for t in jarvis.config.targets.values() if t.context == context.name
+        ]
+    }
+
+
+@tools.post("/computers/{slug}/jobs", status_code=202)
+async def tool_computer_start(
+    slug: str, body: ComputerJobBody, request: Request, context: Context = Ctx
+) -> dict:
+    jarvis = _jarvis(request)
+    target = jarvis.computer.target(context.name, slug)
+    found = jarvis.store.active_user_message(body.session_id) or jarvis.store.active_user_message(
+        body.alt_session_id
+    )
+    if found is None or found[0]["context"] != context.name:
+        raise HTTPException(403, "A session can only be requested while answering the person")
+    row, created = jarvis.computer.request(
+        target,
+        title=body.title,
+        goal=body.goal,
+        capabilities=body.capabilities,
+        artifact=body.result_file,
+        contains=body.must_contain,
+        conversation=found[0],
+        message=found[1],
+    )
+    return {"id": row["id"], "state": row["state"], "duplicate": not created}
+
+
+@tools.post("/computers/jobs/{jid}/operations")
+async def tool_computer_operation(
+    jid: str, body: OperationBody, request: Request, context: Context = Ctx
+) -> dict:
+    jarvis = _jarvis(request)
+    session = jarvis.computer.session(context.name, jid, {c["id"] for c in _asking(jarvis, context, body)})
+    return await jarvis.computer.operate(session, body.operation, body.arguments)
+
+
+@tools.post("/computers/jobs/{jid}/reconcile")
+async def tool_computer_reconcile(
+    jid: str, body: ReconcileBody, request: Request, context: Context = Ctx
+) -> dict:
+    jarvis = _jarvis(request)
+    session = jarvis.computer.session(context.name, jid, {c["id"] for c in _asking(jarvis, context, body)})
+    return await jarvis.computer.reconcile(session, body.operation, body.finding, body.note)
+
+
+@tools.post("/computers/jobs/{jid}/finish")
+async def tool_computer_finish(jid: str, body: HermesBody, request: Request, context: Context = Ctx) -> dict:
+    jarvis = _jarvis(request)
+    session = jarvis.computer.session(context.name, jid, {c["id"] for c in _asking(jarvis, context, body)})
+    return await jarvis.computer.finish(session)
+
+
 def create_app(jarvis: Jarvis) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -853,6 +982,7 @@ def create_app(jarvis: Jarvis) -> FastAPI:
 
     app.add_exception_handler(NotFound, problem(404))
     app.add_exception_handler(Conflict, problem(409))
+    app.add_exception_handler(Refused, problem(403))
     app.add_exception_handler(HermesError, problem(502))
 
     @app.middleware("http")

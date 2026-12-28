@@ -1,0 +1,17 @@
+name: jarvis-computer
+version: 0.2.0
+description: Lets Hermes operate an approved test machine through JARVIS and NVIDIA NOCA's controllers.
+author: JARVIS
+requires_env:
+  - JARVIS_TOOL_TOKEN
+  - JARVIS_GATEWAY_URL
+provides_tools:
+  - jarvis_computer_act
+  - jarvis_computer_browser
+  - jarvis_computer_file
+  - jarvis_computer_finish
+  - jarvis_computer_list
+  - jarvis_computer_look
+  - jarvis_computer_reconcile
+  - jarvis_computer_start
+  - jarvis_computer_terminal

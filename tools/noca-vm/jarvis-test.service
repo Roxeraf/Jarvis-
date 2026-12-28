@@ -1,0 +1,15 @@
+[Unit]
+Description=Synthetic desktop with the NOCA controllers
+After=network.target
+
+[Service]
+User=agent
+WorkingDirectory=/home/agent
+EnvironmentFile=/etc/noca/env
+ExecStart=/opt/jarvis-test/session.sh
+Restart=no
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

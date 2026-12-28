@@ -357,7 +357,7 @@ function taskForm() {
 
 const EVENT_TEXT = {
   "job.accepted": () => "Accepted", "job.approved": (d) => `Approved by ${d.by}`, "job.started": (d) => `Attempt ${d.attempt} started`,
-  "job.tool": (d) => `${d.tool} ${d.target}`, "job.note": (d) => d.text, "job.testing": () => "Testing a clean clone", "job.reviewing": () => "Independent review started",
+  "job.tool": (d) => `${d.tool} ${d.target}`, "job.note": (d) => d.text, "job.operation": (d) => d.text, "job.testing": () => "Testing a clean clone", "job.reviewing": () => "Independent review started",
   "job.evaluating": () => "Hermes judges the evidence", "job.fixing": (d) => `Tests failed, repair round ${d.round}`, "job.requeued": (d) => d.reason,
   "job.evidence": (d) => d.title, "job.steer_accepted": (d) => `Guidance: ${d.text}`, "job.steer_delivered": () => "Guidance delivered", "job.steer_undelivered": () => "Guidance came too late",
   "job.cancel_requested": () => "Stopping",
@@ -403,7 +403,8 @@ function proof(item) {
     fill(evidence.get(item.id));
   }) },
     el("summary", {}, el("span", {}, item.kind === "commit" && item.meta.test_files?.length ? `${item.title}, ${item.meta.test_files.length} of them tests` : item.title), mark ?? el("span", { class: "meta" }, clock(item.created_at))),
-    item.command && el("div", { class: "cmd mono" }, `$ ${item.command}`), body);
+    item.command && el("div", { class: "cmd mono" }, `$ ${item.command}`),
+    item.meta.image && el("img", { class: "shot", loading: "lazy", alt: item.title, src: `/api/v1/evidence/${item.id}/image` }), body);
   return box;
 }
 

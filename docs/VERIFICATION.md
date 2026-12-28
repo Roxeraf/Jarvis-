@@ -24,6 +24,24 @@ Four words are used strictly:
 | Cancelling, failed tests, restart, limits | Real Hermes, scripted model, and stand-ins | `test_cancelling_a_hermes_job_stops_the_run`, `test_a_crash_never_leaves_two_hermes_runs`, `test_tasks.py`, `test_routes.py` |
 | Private and business stay apart; business login stays off | Rules tested, no business account used | `test_security.py`, `test_routes.py`, `test_cli.py` |
 
+## Test computer through NVIDIA NOCA
+
+NOCA's real, signed v0.0.2 controllers ran in a throwaway virtual machine with invented data. Hermes 1.1.2 was real, its
+model was scripted (`tests/scripted_desk.py`). No Claude, no Codex and no model of NOCA took part.
+
+| Check | State | Evidence |
+| --- | --- | --- |
+| Hermes reads a page, files a report in the browser, and JARVIS verifies the file | Real Hermes, real NOCA | `test_hermes_files_a_report_in_the_browser`: same SHA-256 on the machine, in the evidence and in Hermes' answer; the form was sent once |
+| Hermes edits and saves a file in a desktop application | Real Hermes, real NOCA | `test_hermes_edits_a_file_in_a_desktop_application` |
+| Unknown machine, missing right and a path outside the folder are refused | Real Hermes, real NOCA | `test_other_machines_and_rights_are_refused` and the browser test |
+| Cancelling ends the command on the machine, later steps do not run | Real Hermes, real NOCA | `test_cancelling_stops_the_command_on_the_machine` |
+| Release signature | Real release; forged and changed files as stand-ins | `jarvis noca fetch`, `test_only_the_signed_pinned_release_is_accepted` |
+| Unknown outcomes are never repeated and block the machine, also after a restart | Stand-in for NOCA | `test_computer.py` |
+| Other context, other conversation, each approval, limits, one session per machine | Stand-in for NOCA | `test_computer.py` |
+
+Not checked: a real model in such a session, NOCA on Windows, macOS or arm64, a machine with normal speed, and the NOCA
+Native worker, which is only a design. See [NOCA.md](NOCA.md).
+
 ## Attempts to break out
 
 `tests/test_sandbox.py` starts programs in a box that read gateway secrets, the database, Hermes keys and a file outside
@@ -55,11 +73,15 @@ Hermes accepted the evidence. Claude Code estimated it at $0.06; it used a subsc
 ```
                                    Linux        Mac
 real Hermes 1.1.2, scripted model  14 passed    14 passed
-all other tests                    87 passed    86 passed
+real Hermes and real NOCA          4 passed     -
+all other tests                    100 passed   86 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The web test ran on Linux only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+The Mac run is from before the NOCA integration, so it lacks those 13 tests. The web test ran on Linux only. In a busy
+run the desktop test for NOCA failed once, because NOCA gave up reading a window; the job ended as `needs_attention`,
+as it should. The scripted model now reads again, and the test passed. The real Claude Code run on the Mac belongs to
+an earlier commit of this version.
 
 ## Not verified
 

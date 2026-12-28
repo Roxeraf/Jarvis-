@@ -109,6 +109,11 @@ new tools and instructions.
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.
 
+## Test computers
+
+Optional and off by default: [NOCA.md](NOCA.md) explains how Hermes can use the browser and desktop of a throwaway
+virtual machine.
+
 ## 6. Run
 
 ```sh

@@ -6,6 +6,8 @@ import time
 from collections.abc import Callable
 
 from .chat import ChatService
+from .computer import RUNNER
+from .computer.service import ComputerRunner
 from .config import Config, read_secrets
 from .hermes import HermesClient
 from .jobs import JobEngine
@@ -39,6 +41,9 @@ class Jarvis:
             reviewers or build_reviewers(config),
         )
         self.engine.runners["hermes-task"] = HermesTasks(self.engine, self.clients)
+        self.computer = ComputerRunner(config, self.store, self.engine)
+        if config.targets:
+            self.engine.runners[RUNNER] = self.computer
         self._voice_factory = voice_factory
         self._fish_key = read_secrets(config.home).get("fish_api_key", "")
         self._cache: dict[str, tuple[float, object]] = {}

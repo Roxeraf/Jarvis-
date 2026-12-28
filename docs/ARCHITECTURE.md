@@ -18,9 +18,10 @@ Hermes is the only agent. The gateway decides nothing about content. It stores, 
 | `sandbox.py` | Operating system isolation for workers, tests, git and Hermes' own shell |
 | `workers/` | Hermes, Claude Code, Codex, simulated |
 | `tasks.py` | Hermes' own work in the background |
+| `computer/` | Sessions on approved test machines through NVIDIA NOCA, see [NOCA.md](NOCA.md) |
 | `voice/` | `VoiceProvider`, simulated, Fish; the rules of a call |
 | `api.py` | HTTP, events, WebSocket, sign-in |
-| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with six tools, and the terminal backend `jarvis-box` |
+| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with six tools, the terminal backend `jarvis-box`, and `jarvis-computer` for test machines |
 
 ## Messages
 
@@ -52,6 +53,7 @@ worker (`model`). Who works is chosen per request:
 | `hermes-task` | Longer work of the same kind, in the background | Changed files with digests, recorded by JARVIS |
 | `hermes` | Small and medium changes in a project | Commit, tests by JARVIS, verdict |
 | `claude-code` | Larger or difficult changes in a project | The same |
+| `noca-lite` | Browser or desktop of an approved test machine, chosen step by step by Hermes | Result file read by JARVIS, every step, a picture |
 | Combined | Hermes plans, a worker implements, Hermes judges the verified result | The same |
 
 Hermes chooses while it answers anyway, so routing costs no extra model call. It gives a reason, which the approval
@@ -140,6 +142,8 @@ Send `Authorization: Bearer <token>`. All paths start with `/api/v1`. The gatewa
 | `POST /tasks` | `{context, title, instructions, key}`. Work of Hermes itself, then seen under `/jobs` |
 | `POST /jobs/{id}/cancel`, `/steer`, `/retry` | Control a job |
 | `GET /evidence/{id}` | One full test output, diff or log |
+| `GET /evidence/{id}/image` | The picture that belongs to a piece of evidence |
+| `GET /computers`, `POST /computers/{name}/rebuilt` | Test machines, and "I started this one fresh" |
 | `GET /approvals`, `POST /approvals/{id}` | `{approve: true}` |
 | `GET /events?after=<id>` | Server-sent events with replay |
 | `WS /voice?conversation_id=…` | Binary PCM16 at 24 kHz, JSON events |
