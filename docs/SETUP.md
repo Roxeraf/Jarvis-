@@ -75,8 +75,25 @@ uv run jarvis project add ~/code/sandbox --context private --test "npm test" --s
 - `--reviewer codex` makes the review mandatory. If Codex cannot run, the job does not count as verified.
 - `--approval auto` lets Hermes start jobs without asking you. The default is `ask`.
 
-Tests run with your user's rights, and a worker can change test files. Begin with a disposable repository, and
-read a branch before you merge it. Restart `jarvis up` after changing projects.
+Setup, tests and workers run in a sandbox. On macOS it is part of the system. On Linux install bubblewrap first
+(`apt install bubblewrap`). `jarvis doctor` says whether it works. Tests see their clone, system programs and common
+toolchains in your home folder, and have no network. A project that needs more says so in `config.toml`:
+
+```toml
+[projects.sandbox]
+read = ["/Users/you/sdk"]        # more folders to read; secrets and other projects are refused
+test_network = "loopback"        # none (default), loopback or full
+setup_network = "full"           # default, for downloading dependencies
+```
+
+A worker can change test files, so read a branch before you merge it. Restart `jarvis up` after changing projects.
+
+## What Hermes does itself
+
+For research, files and small scripts Hermes needs no project and no worker. Each conversation has its own folder,
+`~/.jarvis/files/<context>/<conversation>`, and Hermes' terminal and file tools see nothing else. After an update of
+JARVIS run `uv run jarvis hermes setup` again, with `--force` if you did not change `SOUL.md`, so that Hermes gets the
+new tools and instructions.
 
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.

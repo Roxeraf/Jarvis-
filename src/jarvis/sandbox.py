@@ -132,6 +132,8 @@ def _bubblewrap(argv: list[str], box: Box, cwd: Path) -> list[str]:
     for path in _both(box.locked):
         if path.exists():
             command += ["--ro-bind", str(path.resolve()), str(path)]
+    # Folders above the visible ones exist only inside. Writing there would look fine and then be lost.
+    command += ["--remount-ro", "/"]
     return [*command, "--chdir", str(cwd), "--", *argv]
 
 

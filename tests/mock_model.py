@@ -22,7 +22,12 @@ def think(body: dict) -> dict:
     if last["role"] == "tool":
         if "awaiting_approval" in text:
             return {"content": "I prepared the task. It starts as soon as you approve it."}
-        return {"content": f"The tool answered: {text[:300]}"}
+        return {"content": f"The tool answered: {text[:1500]}"}
+    if wanted := re.search(r"\[tool:(\w+) (\{.*\})\]", text, re.S):
+        call = {"name": wanted[1], "arguments": wanted[2]}
+        if wanted[1] not in tools:
+            return {"content": f"I have no tool {wanted[1]}. I have: {', '.join(sorted(tools))}"}
+        return {"content": None, "tool_calls": [{"id": "call_1", "type": "function", "function": call}]}
     if "[JARVIS job report]" in text:
         commit = re.search(r"^Commit: (\w+)", text, re.M)
         passed = "clean clone: passed" in text

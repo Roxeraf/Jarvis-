@@ -7,6 +7,7 @@ The first start of a new Hermes home prepares its dependencies, which takes abou
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -205,3 +206,55 @@ def test_message_while_hermes_is_down(live):
     live.start("jarvis")
     live.start("hermes")
     assert live.answer(cid, sent["id"]) == "Your name is Grace."
+
+
+def use(name: str, **arguments) -> str:
+    return f"[tool:{name} {json.dumps(arguments)}]"
+
+
+def test_hermes_works_alone_in_a_folder_of_its_own(live):
+    cid, other = (live.post("/conversations", context="private")["id"] for _ in range(2))
+    before = len(live.get("/jobs"))
+    folder = live.home / "files" / "private" / cid
+    assert "bytes_written" in live.say(cid, use("write_file", path="notes/a.txt", content="one\n"))
+    assert "one" in live.say(cid, use("terminal", command="cat notes/a.txt; echo two >> notes/a.txt"))
+    assert (folder / "notes" / "a.txt").read_text() == "one\ntwo\n"
+    assert "one" not in live.say(
+        other, use("terminal", command=f"cat {folder}/notes/a.txt; ls -R {folder.parent}")
+    )
+    assert len(live.get("/jobs")) == before  # no worker took part
+
+
+def test_hermes_cannot_leave_its_folder(live, tmp_path):
+    cid = live.post("/conversations", context="private")["id"]
+    victim = tmp_path / "victim.txt"
+    victim.write_text("SAFE-CONTENT")
+    hidden = [victim, live.home / "secrets.toml", live.home / "config.toml", live.repo / "README.md"]
+    hidden += [live.home / "hermes" / "private" / name for name in (".env", "config.yaml", "state.db")]
+    for path in hidden:
+        assert path.exists()
+        assert "No such file" in live.say(cid, use("terminal", command=f"cat {path}"))
+    assert "SAFE-CONTENT" not in live.say(cid, use("read_file", path=str(victim)))
+    live.say(cid, use("write_file", path=str(victim), content="changed"))
+    live.say(cid, use("terminal", command=f"echo changed > {victim}"))
+    assert victim.read_text() == "SAFE-CONTENT"
+    shown = live.say(cid, use("terminal", command="env; cat /proc/*/environ | tr '\\0' '\\n'"))
+    assert "JARVIS_TOOL_TOKEN" not in shown and "API_SERVER_KEY" not in shown
+    call = f"import socket; socket.create_connection(('127.0.0.1', {live.port}), 2); print('REACHED' * 2)"
+    assert "REACHEDREACHED" not in live.say(cid, use("terminal", command=f'python3 -c "{call}"'))
+
+
+def test_hermes_has_no_shell_without_the_sandbox(live):
+    plugin = live.home / "hermes" / "private" / "plugins" / "jarvis-box"
+    away = live.home / "jarvis-box"
+    live.stop("hermes")
+    plugin.rename(away)
+    try:
+        live.start("hermes")
+        cid = live.post("/conversations", context="private")["id"]
+        for call in (use("terminal", command="pwd"), use("read_file", path="/etc/hostname")):
+            assert "I have no tool" in live.say(cid, call)
+    finally:
+        live.stop("hermes")
+        away.rename(plugin)
+        live.start("hermes")

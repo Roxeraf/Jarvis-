@@ -117,6 +117,11 @@ class Config:
     def workspaces(self) -> Path:
         return self.home / "workspaces"
 
+    @property
+    def files(self) -> Path:
+        """What Hermes writes itself: one folder per context, with one folder per conversation in it."""
+        return self.home / "files"
+
     def client_for_token(self, token: str) -> Client | None:
         digest = hash_token(token)
         found = None
