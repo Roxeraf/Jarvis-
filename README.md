@@ -4,7 +4,7 @@ One personal assistant on top of [Hermes Agent](https://github.com/NousResearch/
 remembers and plans. This repository adds the parts Hermes does not have yet: a durable job ledger, coding
 workers whose results are checked independently, a voice interface, and one web client for all of it.
 
-JARVIS is an unmodified Hermes 1.1.1 plus one Hermes plugin and one local gateway. There is no fork.
+JARVIS is an unmodified Hermes 1.1.2 plus one Hermes plugin and one local gateway. There is no fork.
 
 ## Start it
 
@@ -13,8 +13,8 @@ You need git, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and macOS o
 
 ```sh
 # 1. Hermes, at the tested commit
-curl -fsSLo install-hermes.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/scripts/install.sh
-bash install-hermes.sh --commit 4f19896848cf7d09d934ec99c12f1c2e6c7de6ec --skip-browser --skip-computer-use --no-gateway-service
+curl -fsSLo install-hermes.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/scripts/install.sh
+bash install-hermes.sh --commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66 --skip-browser --skip-computer-use --no-gateway-service
 
 # 2. JARVIS, inside this repository
 uv sync

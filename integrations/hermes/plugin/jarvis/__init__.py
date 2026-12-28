@@ -62,7 +62,9 @@ def jarvis_start_job(ctx: ToolCall, project: str, title: str, instructions: str)
     Use it when the person asks for code to be written, changed or fixed. A coding worker implements
     the instructions in an isolated clone, then JARVIS runs the project's tests itself and has the
     change reviewed. Put everything the worker needs into `instructions`: the goal, constraints and
-    acceptance criteria, because it does not see this chat. `project` is a slug from
+    acceptance criteria, because it does not see this chat. The worker edits files but usually cannot
+    run commands. So describe the wanted behaviour and tests, and do not ask it to run tests, reproduce
+    a failure, commit, or report command output: JARVIS runs the tests on the result. `project` is a slug from
     jarvis_list_projects. The answer has a job ID and a state. `awaiting_approval` means nothing runs
     until the person approves it. Never say that the work is finished when this returns.
     """

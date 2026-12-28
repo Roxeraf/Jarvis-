@@ -6,13 +6,17 @@ Windows is untested.
 ## 1. Hermes
 
 ```sh
-curl -fsSLo install-hermes.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/4f19896848cf7d09d934ec99c12f1c2e6c7de6ec/scripts/install.sh
-bash install-hermes.sh --commit 4f19896848cf7d09d934ec99c12f1c2e6c7de6ec --skip-browser --skip-computer-use --no-gateway-service
-hermes --version    # Hermes Agent v1.1.1
+curl -fsSLo install-hermes.sh https://raw.githubusercontent.com/NousResearch/hermes-agent/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/scripts/install.sh
+bash install-hermes.sh --commit d8778557d325ba4ad5c7da02ec9717c7e7b72e66 --skip-browser --skip-computer-use --no-gateway-service
+hermes --version    # Hermes Agent v1.1.2
 ```
 
 The installer adds `~/.local/bin` to your shell's path, so open a new terminal afterwards. An existing Hermes
 home in `~/.hermes` is not changed, because JARVIS uses its own homes.
+
+If the Hermes desktop app is already installed, use its `hermes` command and skip the installer. The app updates
+itself. `jarvis hermes setup` warns when the version differs from the tested one; run the live test from the
+README then.
 
 ## 2. JARVIS
 

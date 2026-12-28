@@ -3,5 +3,5 @@
 __version__ = "0.1.0"
 
 # The Hermes release this version is written and tested against.
-HERMES_VERSION = "1.1.1"
-HERMES_COMMIT = "4f19896848cf7d09d934ec99c12f1c2e6c7de6ec"
+HERMES_VERSION = "1.1.2"
+HERMES_COMMIT = "d8778557d325ba4ad5c7da02ec9717c7e7b72e66"
