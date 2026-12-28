@@ -115,8 +115,8 @@ Docker socket.
 Limits: a box is not a virtual machine, and a flaw in the kernel would break it. Setup commands have a network and can
 send the project's code away; on Linux they also reach services on this computer. The Hermes process itself, its web
 tools and its model run outside a box. There is no limit on memory or disk use, only on time. On
-macOS, launchd answers every process of an account. `launchctl` is blocked in a box, but a program that speaks to launchd
-itself could still ask about services.
+macOS, launchd still answers a program that speaks to it directly. It refused to say anything about an existing service,
+and `launchctl` is blocked.
 
 ## Voice
 

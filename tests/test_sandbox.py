@@ -112,6 +112,25 @@ def test_other_processes_cannot_be_seen_or_stopped(job):
         victim.wait()
 
 
+@works
+def test_terminals_of_other_programs_stay_closed(job):
+    root, box = job
+    ours, theirs = os.openpty()  # opened outside the box, like a terminal window of the person
+    try:
+        name = os.ttyname(theirs)
+        os.write(ours, b"TOP-SECRET\n")
+        done = inside(box, root / "work", "/bin/sh", "-c", f"head -c 10 {name}; echo injected > {name}")
+        assert done.returncode and "TOP-SECRET" not in done.stdout
+        own = (
+            "import os; a, b = os.openpty(); f = os.open(os.ttyname(b), os.O_RDWR); "
+            "os.write(f, b'ok'); print(os.read(a, 2))"
+        )
+        assert "ok" in inside(box, root / "work", SYSTEM_PYTHON, "-c", own).stdout
+    finally:
+        os.close(ours)
+        os.close(theirs)
+
+
 def test_the_macos_profile_starts_from_nothing_and_quotes_paths(tmp_path):
     odd = tmp_path / 'a") (allow default) ("'
     profile = seatbelt_profile(Box(home=odd, temp=odd, write=(odd,)))

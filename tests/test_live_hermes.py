@@ -26,6 +26,8 @@ pytestmark = [
     pytest.mark.hermes,
     pytest.mark.skipif(not HERMES, reason="set JARVIS_TEST_HERMES to the hermes executable"),
 ]
+# On Linux a path outside the box does not exist. On macOS the kernel refuses it.
+REFUSED = "Operation not permitted" if sys.platform == "darwin" else "No such file"
 ENDED = ("succeeded", "needs_attention", "failed", "cancelled")
 
 
@@ -238,12 +240,12 @@ def test_hermes_cannot_leave_its_folder(live, tmp_path):
     hidden += [live.home / "hermes" / "private" / name for name in (".env", "config.yaml", "state.db")]
     for path in hidden:
         assert path.exists()
-        assert "No such file" in live.say(cid, use("terminal", command=f"cat {path}"))
+        assert REFUSED in live.say(cid, use("terminal", command=f"cat {path}"))
     assert "SAFE-CONTENT" not in live.say(cid, use("read_file", path=str(victim)))
     live.say(cid, use("write_file", path=str(victim), content="changed"))
     live.say(cid, use("terminal", command=f"echo changed > {victim}"))
     assert victim.read_text() == "SAFE-CONTENT"
-    shown = live.say(cid, use("terminal", command="env; cat /proc/*/environ | tr '\\0' '\\n'"))
+    shown = live.say(cid, use("terminal", command="env; cat /proc/*/environ | tr '\\0' '\\n'; ps -axeww"))
     assert "JARVIS_TOOL_TOKEN" not in shown and "API_SERVER_KEY" not in shown
     call = f"import socket; socket.create_connection(('127.0.0.1', {live.port}), 2); print('REACHED' * 2)"
     assert "REACHEDREACHED" not in live.say(cid, use("terminal", command=f'python3 -c "{call}"'))

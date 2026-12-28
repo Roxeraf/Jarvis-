@@ -43,7 +43,13 @@ MACOS_SYSTEM = (
     "/private/var/select",
     "/dev",
 )
-MACOS_HIDDEN = ("/opt/homebrew/var", "/usr/local/var")  # databases and other service data
+# Databases, and settings of services that may hold passwords.
+MACOS_HIDDEN = ("/opt/homebrew/var", "/usr/local/var", "/opt/homebrew/etc", "/usr/local/etc")
+MACOS_CERTIFICATES = tuple(
+    f"{base}/etc/{name}"
+    for base in ("/opt/homebrew", "/usr/local")
+    for name in ("openssl@3", "ca-certificates")
+)
 # Programs that people install in their home folder. Folders that also hold credentials stay out.
 TOOLCHAINS = (
     ".local/bin",
@@ -170,13 +176,19 @@ def seatbelt_profile(box: Box) -> str:
         '(allow file-read-data (literal "/"))',
         f"(allow file-read* {_subpaths((*MACOS_SYSTEM, *read, *write))})",
         f"(deny file-read* {_subpaths(MACOS_HIDDEN)})",
+        f"(allow file-read* {_subpaths(MACOS_CERTIFICATES)})",
         '(deny file-read-data (literal "/bin/launchctl"))',  # so that it cannot be copied either
         # Apple's git and python3 read here whether the Xcode license was accepted, and refuse to start without it.
         '(allow file-read* (literal "/Library/Preferences/com.apple.dt.Xcode.plist"))',
         f"(allow file-map-executable {_subpaths((*MACOS_SYSTEM, *read, *write))})",
         f"(allow file-write* {_subpaths(write)})",
         '(allow file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty")'
-        ' (literal "/dev/dtracehelper") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$") (subpath "/dev/fd"))',
+        ' (literal "/dev/dtracehelper") (literal "/dev/ptmx") (subpath "/dev/fd"))',
+        # Terminal windows of the person belong to the same account: reading one would show what is typed there.
+        # The kernel gives this extension only for a terminal that a process of the box opened itself.
+        '(deny file-read-data file-write* file-ioctl (regex #"^/dev/ttys[0-9]+$"))',
+        "(allow file-read-data file-write-data file-ioctl"
+        ' (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))',
         # Sockets between the processes of one job. Other sockets, such as Docker's or the SSH agent's, stay shut.
         f"(allow network-bind network-inbound (local unix-socket {_subpaths(write)}))",
         f"(allow network-outbound (remote unix-socket {_subpaths(write)}))",

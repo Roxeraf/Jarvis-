@@ -31,6 +31,9 @@ of the job, directly, through links and through `..`; write and delete outside; 
 at and stop other processes; and connect to a local port. A git filter planted in a clone does start, but cannot leave the
 box. The live test repeats the file, secret, environment and network attempts through Hermes' own tools.
 
+The Mac run found one real gap, now closed and tested: a boxed program could read and write terminal windows of the same
+account.
+
 By hand on the Mac, in a box: no access to the Keychain entry of Claude Code, no start of programs with `open`, no control
 of other programs with AppleScript, no internet and no gateway port, no reading of the home folder.
 
@@ -49,7 +52,14 @@ Hermes accepted the evidence. Claude Code estimated it at $0.06; it used a subsc
 
 ## Test runs
 
-RUNS
+```
+                                   Linux        Mac
+real Hermes 1.1.2, scripted model  14 passed    13 passed
+all other tests                    87 passed    80 passed
+real Claude Code in the sandbox    -            1 passed
+```
+
+The Mac numbers belong to the commit before Hermes' background tasks were added. The web test ran on Linux only.
 
 ## Not verified
 
