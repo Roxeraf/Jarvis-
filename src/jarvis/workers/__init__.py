@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from ..config import Config
-from .base import Review, Reviewer, Worker, WorkerResult, WorkerRun
+from .base import Review, Reviewer, Runner, Worker, WorkerResult, WorkerRun
 from .claude_code import ClaudeCodeWorker
 from .codex import CodexReviewer
 from .simulated import SimulatedReviewer, SimulatedWorker
 
-__all__ = ["Review", "Reviewer", "Worker", "WorkerResult", "WorkerRun", "build_reviewers", "build_workers"]
+__all__ = [
+    "Review",
+    "Reviewer",
+    "Runner",
+    "Worker",
+    "WorkerResult",
+    "WorkerRun",
+    "build_reviewers",
+    "build_workers",
+]
 
 
 def build_workers(config: Config) -> dict[str, Worker]:

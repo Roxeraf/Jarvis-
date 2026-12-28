@@ -62,3 +62,18 @@ class Reviewer(Protocol):
     async def available(self) -> tuple[bool, str]: ...
 
     async def review(self, run: WorkerRun) -> Review: ...
+
+
+class Runner(Protocol):
+    """Work without a git repository. It shares approval, states, events, evidence and cancelling with coding jobs.
+
+    ``run`` does the whole work and ends it with ``JobEngine.finish``. Cancelling raises ``CancelledError`` in it.
+    """
+
+    name: str
+    simulated: bool
+    repeatable: bool  # False: after an interruption the job is never started again, because it may have acted
+
+    async def available(self) -> tuple[bool, str]: ...
+
+    async def run(self, job: dict) -> None: ...

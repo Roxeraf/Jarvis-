@@ -227,3 +227,63 @@ async def test_hermes_learns_the_limits_of_the_gateway(harness):
         )
         assert f"Independent review: {review}" in report["text"]
         assert "the worker may not be allowed to run commands" in report["text"]
+
+
+class Errand:
+    """A runner without a repository."""
+
+    name, simulated = "errand", True
+
+    def __init__(self, repeatable: bool = True):
+        self.repeatable, self.started, self.gate, self.engine = repeatable, [], asyncio.Event(), None
+
+    async def available(self) -> tuple[bool, str]:
+        return True, ""
+
+    async def run(self, job: dict) -> None:
+        self.started.append(job["attempt"])
+        self.engine.store.add_evidence(job, "note", "What happened", "it rang twice")
+        await self.gate.wait()
+        self.engine.finish(job["id"], "succeeded", "Errand done")
+
+    def join(self, harness):
+        self.engine = harness.jarvis.engine
+        self.engine.runners[self.name] = self
+        return self
+
+    def submit(self, key: str, authorized: bool = True, conversation_id: str | None = None) -> dict:
+        return self.engine.submit_task(
+            runner="errand", context="private", project="door", title="Ring", instructions="Ring twice",
+            source="test", dedupe_key=key, conversation_id=conversation_id, authorized=authorized,
+        )[0]  # fmt: skip
+
+
+async def test_a_runner_shares_approval_evidence_and_report(harness):
+    errand = Errand().join(harness)
+    cid = await harness.conversation()
+    job = errand.submit("one", authorized=False, conversation_id=cid)
+    assert job["state"] == "awaiting_approval" and errand.submit("one", authorized=False)["id"] == job["id"]
+    [approval] = await harness.get("/approvals")
+    await harness.post(f"/approvals/{approval['id']}", approve=True)
+    errand.gate.set()
+    done = await harness.until(f"/jobs/{job['id']}", DONE)
+    assert (done["state"], done["outcome"], errand.started) == ("succeeded", "Errand done", [1])
+    report = harness.jarvis.engine.report_text(harness.jarvis.store.job(job["id"]), ask_verdict=False)
+    assert "it rang twice" in report and "Tests" not in report
+
+
+async def test_a_runner_job_can_be_cancelled(harness):
+    errand = Errand().join(harness)
+    job = errand.submit("one")
+    await harness.until(f"/jobs/{job['id']}", ("implementing",))
+    await harness.post(f"/jobs/{job['id']}/cancel")
+    assert (await harness.until(f"/jobs/{job['id']}", DONE))["state"] == "cancelled"
+
+
+async def test_work_that_may_have_acted_is_not_started_again(harness):
+    errand = Errand(repeatable=False).join(harness)
+    job = errand.submit("one")
+    await harness.until(f"/jobs/{job['id']}", ("implementing",))
+    await harness.restart()
+    done = await harness.get(f"/jobs/{job['id']}")
+    assert done["state"] == "needs_attention" and "interrupted" in done["outcome"] and errand.started == [1]
