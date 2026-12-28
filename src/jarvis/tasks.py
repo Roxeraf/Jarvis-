@@ -114,6 +114,7 @@ class HermesTasks:
 
         after = await asyncio.to_thread(snapshot, folder)
         changed = {name: state for name, state in after.items() if before.get(name) != state}
+        count = f"{len(changed)} new or changed file{'' if len(changed) == 1 else 's'}"
         summary = str(run.get("output") or "")
         log.add(f"\n{summary}\n")
         with store.tx():
@@ -123,13 +124,11 @@ class HermesTasks:
             store.add_evidence(
                 job,
                 "files",
-                f"{len(changed)} new or changed file{'' if len(changed) == 1 else 's'}",
+                count,
                 "\n".join(f"{digest[:16]}  {size} bytes  {name}" for name, (size, digest) in changed.items()),
                 meta={"folder": str(folder), "files": list(changed)[:200]},
             )
         if error:
             self.engine.finish(jid, "failed", error)
         else:
-            self.engine.finish(
-                jid, "succeeded", f"Hermes finished. JARVIS recorded {len(changed)} new or changed files"
-            )
+            self.engine.finish(jid, "succeeded", f"Hermes finished. JARVIS recorded {count}")

@@ -171,7 +171,9 @@ function setContext(name) {
 
 // -- shared pieces ----------------------------------------------------------------------------------------------
 
+const coding = (job) => !job.project.includes(":"); // other runners name their work like "task:…"
 function rail(job) {
+  if (!coding(job)) return null;
   const order = ["implementing", "testing", "reviewing", "evaluating"];
   const at = order.indexOf(job.state);
   const review = { approve: "yes", request_changes: "no", unavailable: "no" }[job.review_verdict];
@@ -184,7 +186,7 @@ function rail(job) {
   return el("ul", { class: "rail", "aria-label": "Evidence" }, steps.map(([label, mark], i) =>
     el("li", { class: i === at ? "now" : mark }, label)));
 }
-const stateTag = (job) => el("span", { class: `state ${job.state}` }, job.cancel_requested && !FINAL.includes(job.state) ? "Stopping" : STATE[job.state]);
+const stateTag = (job) => el("span", { class: `state ${job.state}` }, job.cancel_requested && !FINAL.includes(job.state) ? "Stopping" : job.state === "succeeded" && !coding(job) ? "Finished" : STATE[job.state]);
 const simulated = (job) => job.simulated && el("span", { class: "simulated" }, "Simulated");
 function jobCard(job) {
   return el("a", { class: "job", href: `#/job/${job.id}` },
@@ -372,7 +374,7 @@ function jobView() {
     el("dl", { class: "facts" },
       el("dt", {}, "Project"), el("dd", {}, projectName(job.project)),
       job.result_commit && [el("dt", {}, "Commit"), el("dd", { class: "mono" }, job.result_commit), el("dt", {}, "Branch"), el("dd", { class: "mono" }, job.branch)],
-      el("dt", {}, "Built by"), el("dd", {}, job.worker), el("dt", {}, "Reviewed by"), el("dd", {}, job.reviewer || "Nobody. This project has no reviewer."),
+      el("dt", {}, "Built by"), el("dd", {}, job.worker), coding(job) && [el("dt", {}, "Reviewed by"), el("dd", {}, job.reviewer || "Nobody. No review was asked for.")],
       job.kanban_id && [el("dt", {}, "Hermes card"), el("dd", { class: "mono" }, job.kanban_id)]),
     el("div", { class: "actions" },
       !FINAL.includes(job.state) && !job.cancel_requested && el("button", { onclick: act("cancel") }, "Cancel task"),
