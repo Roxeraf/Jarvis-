@@ -1,0 +1,136 @@
+{
+ "by": "rules",
+ "jarvis": "pr8",
+ "cases": 134,
+ "right": 112,
+ "kinds": {
+  "confirm": [
+   58,
+   60
+  ],
+  "target": [
+   13,
+   30
+  ],
+  "outcome": [
+   17,
+   20
+  ],
+  "route": [
+   24,
+   24
+  ]
+ },
+ "wrong": [
+  {
+   "id": "confirm-25",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-57",
+   "label": "go",
+   "pick": "ask"
+  },
+  {
+   "id": "target-01",
+   "label": "Reply",
+   "pick": "none"
+  },
+  {
+   "id": "target-02",
+   "label": "Weiterleiten",
+   "pick": "none"
+  },
+  {
+   "id": "target-04",
+   "label": "Edit menu",
+   "pick": "none"
+  },
+  {
+   "id": "target-06",
+   "label": "1",
+   "pick": "none"
+  },
+  {
+   "id": "target-07",
+   "label": "Sort by: Relevance",
+   "pick": "none"
+  },
+  {
+   "id": "target-08",
+   "label": "Category: All",
+   "pick": "none"
+  },
+  {
+   "id": "target-09",
+   "label": "Cart (3)",
+   "pick": "none"
+  },
+  {
+   "id": "target-11",
+   "label": "Reject all",
+   "pick": "none"
+  },
+  {
+   "id": "target-12",
+   "label": ">",
+   "pick": "none"
+  },
+  {
+   "id": "target-16",
+   "label": "Search",
+   "pick": "none"
+  },
+  {
+   "id": "target-19",
+   "label": "Shuffle",
+   "pick": "none"
+  },
+  {
+   "id": "target-20",
+   "label": "Edit",
+   "pick": "none"
+  },
+  {
+   "id": "target-21",
+   "label": "Light",
+   "pick": "none"
+  },
+  {
+   "id": "target-26",
+   "label": "Drucken",
+   "pick": "none"
+  },
+  {
+   "id": "target-27",
+   "label": "CC",
+   "pick": "none"
+  },
+  {
+   "id": "target-29",
+   "label": "AutoSum",
+   "pick": "none"
+  },
+  {
+   "id": "target-30",
+   "label": "Filter",
+   "pick": "none"
+  },
+  {
+   "id": "outcome-10",
+   "label": "done",
+   "pick": "go on"
+  },
+  {
+   "id": "outcome-14",
+   "label": "done",
+   "pick": "go on"
+  },
+  {
+   "id": "outcome-17",
+   "label": "done",
+   "pick": "go on"
+  }
+ ]
+}

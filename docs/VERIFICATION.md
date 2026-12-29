@@ -137,20 +137,35 @@ in 1 to 2 seconds each, an expired certificate was refused, and a form was held 
 
 The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live tests with real Hermes and a scripted model
 passed, among them the two for the screen (one was skipped, because it needs the open internet), and 217 other tests
-passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
+passed, 20 of them in a browser.
 
 After identity, memory and follow-ups, on Linux only: 28 live tests with real Hermes and a
 scripted model passed (3 skipped: two for the screen and one that needs the open internet), and 256 other tests passed, 22 of them in a browser.
 
+On 29 December 2026 the Mac was updated to `b1c700d`, with the new client, the plugin, the character and the memory. Checked
+there with the real model: an https page in JARVIS' browser, recalling, correcting and forgetting facts, a reminder, a
+card for the screen and one for a form (both declined), and the pages of the client in Chromium. Safari, a real phone and
+the end of a 30-minute permission were not checked.
+
+## Measured with a real model
+
+On 29 December 2026 JARVIS solved 27 practice tasks in the browser and 36 in a practice form on the screen of the Mac, all
+of them correctly. The numbers, the limits and how to repeat them are in [benchmarks/README.md](../benchmarks/README.md).
+The finished version, with the approvals since PR 8, the memory and larger steps, then solved 18 of 19 desktop runs there,
+with one question each. The wrong entry had one space too many, and JARVIS did not notice it. The instructions were corrected
+after that, and the last 10 of these runs were right. Names for clicks at a bare position work on Linux and on the Mac, with the
+real Hermes and a scripted model.
+
 ## Not verified
 
-- Whether a real model keeps the character, stores the right things with the right origin, and stays silent when a follow-up finds
-  nothing. No real model has run with the new instructions yet.
-- Identity, memory and follow-ups on the Mac, and a spoken follow-up in a real call.
-- Background tasks and forms in the browser with a real model. Clicking in a real program on macOS.
+- Whether a real model keeps the character over many conversations, stores the right things with the right origin, and stays silent
+  when a follow-up finds nothing. On the Mac only the few checks listed above ran.
+- A spoken follow-up in a real call.
+- Background tasks with a real model. Forms on real websites, and clicking in a real program other than the practice form.
+- Names for clicks at a bare position with a real model. It used the numbers of the controls in all of the last 19 runs.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
-- How reliably a real model words tasks and judges evidence. There are six real jobs so far.
+- How reliably a real model words tasks and judges evidence. There are six real jobs so far, and 82 short measured tasks.
 - Phone access through a private network, a call with a real microphone, and Windows.
 
 ## Known limits

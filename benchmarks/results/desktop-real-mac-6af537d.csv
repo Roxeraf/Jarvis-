@@ -1,0 +1,10 @@
+suite,task,way,success,repeat,seconds,model_calls,tool_calls,tool_errors,input_tokens,cached_tokens,output_tokens,reasoning_tokens,asked,auto_answered,model,system,hermes,jarvis
+desktop,form-urgent,today,False,0,39.6,7,6,0,119153,96573,388,23,1,16,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-one,today,True,2,24.9,5,4,0,75798,57029,267,0,1,13,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-urgent,today,True,2,27.9,6,5,0,96356,87293,299,0,1,14,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-urgent,today,True,1,32.1,6,5,1,95024,75042,406,51,1,10,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-one,today,True,0,21.6,5,4,0,75358,56806,285,51,1,9,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-two,today,True,2,33.8,8,7,1,132760,117516,420,0,1,18,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-one,today,True,1,23.2,5,4,0,75317,64212,262,30,1,9,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-two,today,True,0,38.8,7,6,0,119747,96897,441,36,1,22,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d
+desktop,form-two,today,True,1,33.9,7,6,0,118742,107854,371,0,1,18,gpt-6.2-sol,Darwin arm64,1.1.2 d8778557d3,6af537d13d

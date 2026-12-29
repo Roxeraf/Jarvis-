@@ -202,6 +202,12 @@ Docker socket.
   publishes, buttons and menu entries whose names are not on a list of harmless ones, clicks that nobody can name, and every step in programs for passwords, settings, commands and money, and on
   the page of JARVIS itself (`screen_rules.py`). To name a button, the plugin reads what Hermes knows about the window
   at that moment. Hermes has no interface for this. If the names are missing, you are asked.
+- A click at a bare position gets the name of the control that lies there. For that the plugin looks at the window again,
+  right before the question. There is no name, and you are asked, if the list of controls is not complete (on
+  macOS the plugin compares the driver's counts, as Hermes does, because the driver never says that it is), a menu or
+  dialog is open, the window moved, or two controls lie across each other. Hermes asks about all steps of a call before it
+  does the first one. So a later position only gets a name if the steps before it fill in text fields, and if it is a
+  field or a checkbox itself. A button in such a later place always leads to a question.
 - Hermes' own tool cannot start a program that is not running. `open_on_screen` of the plugin does that on macOS with
   `open`. It takes the name of an installed program and a web address, never a file or an option.
 - Claude Code needs its own login to work, so its box contains it. It has no shell there, and the setting that
