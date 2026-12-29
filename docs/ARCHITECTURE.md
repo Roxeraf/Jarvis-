@@ -126,7 +126,8 @@ Chromium could read the files of that one conversation. The browser may send for
 Limits of computer use: if you approve a kind of step for the whole conversation, that also covers a button that sends
 or buys something. Pictures of your screen go to the provider of the chosen model.
 
-Limits: a box is not a virtual machine, and a flaw in the kernel would break it. Setup commands have a network and can
+Limits: a box is not a virtual machine, and a flaw in the kernel would break it. On macOS a program that detaches itself on
+purpose may outlive its job. It stays in its box. Setup commands have a network and can
 send the project's code away; on Linux they also reach services on this computer. The Hermes process itself, its web
 tools and its model run outside a box. There is no limit on memory or disk use, only on time. On
 macOS, launchd still answers a program that speaks to it directly. It refused to say anything about an existing service,

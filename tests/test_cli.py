@@ -1,8 +1,10 @@
 import stat
 import tomllib
 
+import httpx
 import pytest
 
+import jarvis.cli
 from jarvis.cli import main
 from jarvis.config import hash_token, load
 
@@ -94,8 +96,18 @@ def test_setup_prepares_a_hermes_that_keeps_packages_per_home(cli, tmp_path, mon
     )
     hermes.chmod(0o755)
     monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
+    monkeypatch.setenv("JARVIS_CHROMIUM", "/bin/sh")  # nothing is downloaded
     cli("init")
     cli("hermes", "setup")
     cli("hermes", "setup", "--force")
     for context in load().contexts.values():
         assert (context.hermes_home / "repaired").read_text() == "x\n"
+
+
+def test_a_changed_browser_download_is_not_installed(tmp_path, monkeypatch, capsys):
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"something else"))
+    )
+    monkeypatch.setattr(jarvis.cli.httpx, "stream", client.stream)
+    assert "not the expected file" in jarvis.cli._install_shell(tmp_path)
+    assert list((tmp_path / "browser").iterdir()) == []

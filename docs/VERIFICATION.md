@@ -1,6 +1,6 @@
 # Verification
 
-State of 28 December 2026 for v0.2, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
+State of 29 December 2026 for v0.2, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
 bubblewrap. Mac means macOS 27 on Apple silicon with Seatbelt.
 
 Four words are used strictly:
@@ -28,7 +28,7 @@ Four words are used strictly:
 
 | Check | State | Evidence |
 | --- | --- | --- |
-| Hermes opens pages, clicks and saves files with its browser | Real Hermes, real Chromium, scripted model, Linux | `test_the_browser_works_in_a_box_and_only_reaches_websites` |
+| Hermes opens pages, clicks and saves files with its browser | Real Hermes, real Chromium, scripted model, Linux and macOS | `test_the_browser_works_in_a_box_and_only_reaches_websites` |
 | The browser and its Python see no keys, no gateway, no home network | **Hostile program** through the same test, and rules | the same, `test_browser.py` |
 | Hermes sees the screen and types only after approval | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_programs_are_only_used_with_approval` |
 | The question names the button | Rules | `test_browser.py` |
@@ -40,8 +40,10 @@ of the job, directly, through links and through `..`; write and delete outside; 
 at and stop other processes; and connect to a local port. A git filter planted in a clone does start, but cannot leave the
 box. The live test repeats the file, secret, environment and network attempts through Hermes' own tools.
 
-The Mac run found one real gap, now closed and tested: a boxed program could read and write terminal windows of the same
-account.
+The Mac runs found two real gaps, both closed and tested. A boxed program could read and write terminal windows of the
+same account (closed before v0.2 was merged). And v0.2 as merged let a boxed program ask the kernel for the arguments and
+the environment of the person's other programs, where keys may stand. `ps` was blocked, but not the kernel call behind it.
+Run `jarvis hermes setup --force` after the update, because Hermes uses its own copy of the profile.
 
 By hand on the Mac, in a box: no access to the Keychain entry of Claude Code, no start of programs with `open`, no control
 of other programs with AppleScript, no internet and no gateway port, no reading of the home folder.

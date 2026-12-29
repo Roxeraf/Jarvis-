@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
+
+import httpx
 
 from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
@@ -160,6 +165,50 @@ def _hermes_version(config: Config) -> str | None:
     return found[1] if found else None
 
 
+# On macOS the Chromium of Hermes needs the window server, and with it all programs of the person. This is the official
+# build of the same browser without windows. Hermes has no package for it.
+SHELL_VERSION = "158.0.8127.88"
+SHELL_URL = "https://storage.googleapis.com/chrome-for-testing-public/{version}/mac-{cpu}/chrome-headless-shell-mac-{cpu}.zip"
+SHELL_SHA256 = {
+    "arm64": "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
+    "x64": "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548",
+}
+
+
+def _install_shell(hermes_home: Path) -> str | None:
+    """Install the browser for macOS once. Returns what went wrong."""
+    target = hermes_home / "browser" / f"chrome-headless-shell-{SHELL_VERSION}"
+    if (target / "chrome-headless-shell").is_file():
+        return None
+    cpu = "arm64" if platform.machine() == "arm64" else "x64"
+    print(f"  Installing Chromium {SHELL_VERSION} (about 105 MB)", flush=True)
+    target.parent.mkdir(exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        archive, digest = Path(folder) / "browser.zip", hashlib.sha256()
+        try:
+            with (
+                httpx.stream("GET", SHELL_URL.format(version=SHELL_VERSION, cpu=cpu), timeout=60) as answer,
+                archive.open("wb") as file,
+            ):
+                answer.raise_for_status()
+                for part in answer.iter_bytes():
+                    digest.update(part)
+                    file.write(part)
+        except (httpx.HTTPError, OSError) as exc:
+            return f"the download failed: {exc}"
+        if digest.hexdigest() != SHELL_SHA256[cpu]:
+            return "the download is not the expected file and was deleted"
+        done = subprocess.run(
+            ["/usr/bin/ditto", "-x", "-k", str(archive), folder], capture_output=True, text=True
+        )
+        unpacked = Path(folder) / f"chrome-headless-shell-mac-{cpu}"
+        if done.returncode or not (unpacked / "chrome-headless-shell").is_file():
+            return f"the download could not be unpacked: {done.stderr.strip()[-300:]}"
+        shutil.rmtree(target, ignore_errors=True)
+        unpacked.rename(target)
+    return None
+
+
 def cmd_hermes_setup(args: argparse.Namespace) -> None:
     """Prepare one separate Hermes home per context through the documented Hermes commands."""
     config = load()
@@ -230,7 +279,10 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
         settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
         for key, value in settings.items():
             _hermes(config, name, "config", "set", key, value)
-        packages = [] if os.environ.get("JARVIS_CHROMIUM") else ["chromium"]
+        own = bool(os.environ.get("JARVIS_CHROMIUM"))
+        if sys.platform == "darwin" and not own and (problem := _install_shell(context.hermes_home)):
+            print(f"  The browser is missing, {problem}. Everything else works. Run this again later.")
+        packages = [] if own or sys.platform == "darwin" else ["chromium"]
         packages += ["cua-driver"] if context.computer_use else []
         if packages and _hermes(config, name, "pm", "install", *packages, check=False).returncode:
             print(

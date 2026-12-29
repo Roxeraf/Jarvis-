@@ -265,9 +265,10 @@ def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
         "http://192.168.1.1/",
     ):
         text = browse(
-            f"goto_url({url!r}); wait_for_load(); print('BODY', js('document.body.innerText')[:300])"
+            f"goto_url({url!r}); wait_for_load(); print('BODY', js('location.href'), js('document.body.innerText')[:300])"
         )
-        assert "refused to connect" in text or "not a public website" in text, text
+        # The browser without windows shows its error page empty.
+        assert any(sign in text for sign in ("refused to connect", "not a public website", "chrome-error://"))
 
 
 @pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")

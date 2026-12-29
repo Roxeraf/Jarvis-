@@ -167,8 +167,12 @@ def seatbelt_profile(box: Box) -> str:
         # launchd answers every process of this account. This keeps its usual client out of reach.
         '(deny process-exec (literal "/bin/launchctl"))',
         "(allow signal (target same-sandbox))",
+        # `deny default` covers neither of these. Each alone still gives out the arguments and the environment of the
+        # person's other programs, where keys may stand.
+        "(deny process-info*)",
         "(allow process-info* (target same-sandbox))",
         "(allow sysctl-read)",
+        '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
         "(allow pseudo-tty)",
         "(allow ipc-posix-sem)",
         '(allow iokit-open (iokit-registry-entry-class "RootDomainUserClient"))',
@@ -227,11 +231,9 @@ def seatbelt_profile(box: Box) -> str:
         ]
     if box.browser:
         lines += [
-            # Its processes find each other through a name that only they use.
-            '(allow mach-register mach-lookup (global-name-regex #"^org\\.chromium\\.|^com\\.google\\."))',
-            '(allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))',
-            "(allow ipc-posix-shm)",
-            "(allow iokit-get-properties)",
+            # Its processes find each other through this name.
+            "(allow mach-register mach-lookup"
+            ' (global-name-regex #"^org\\.chromium\\.Chromium\\.MachPortRendezvousServer\\.[0-9]+$"))',
         ]
     if box.keychain:
         chain = Path.home() / "Library/Keychains"

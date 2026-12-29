@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import socket
+import tempfile
 import threading
 from pathlib import Path
 
@@ -50,7 +51,7 @@ def test_a_name_that_also_points_inside_is_refused(monkeypatch):
 
 
 @pytest.fixture
-def through(tmp_path, monkeypatch):
+def through(monkeypatch):
     """A proxy whose only website is a small local server that keeps what it received."""
     server, heard = socket.create_server(("127.0.0.1", 0)), []
 
@@ -63,11 +64,13 @@ def through(tmp_path, monkeypatch):
 
     threading.Thread(target=serve, daemon=True).start()
     monkeypatch.setattr(web_proxy, "public_address", lambda host, port: server.getsockname())
-    proxy = web_proxy.WebProxy(tmp_path / "p")
+    folder = tempfile.TemporaryDirectory(dir="/tmp")  # noqa: S108 - names of socket files must be short
+    path = f"{folder.name}/p"
+    proxy = web_proxy.WebProxy(Path(path))
 
     def send(text: bytes) -> bytes:
         with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(tmp_path / "p"))
+            client.connect(path)
             client.settimeout(5)
             client.sendall(text)
             got = b""

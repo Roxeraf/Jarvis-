@@ -7,8 +7,10 @@ model's Python does, the box around it decides what can be reached.
 from __future__ import annotations
 
 import base64
+import ctypes
 import json
 import os
+import queue
 import re
 import signal
 import socket
@@ -128,35 +130,54 @@ def run(given: dict, code: str, timeout: float) -> dict:
     return answer
 
 
-def main() -> None:
-    given = json.loads(sys.argv[1])
-    calls, answers = sys.stdin, os.fdopen(os.dup(1), "w", encoding="utf-8")
-    os.dup2(2, 1)  # nothing but answers may reach the caller
-    child = None
-    try:
-        for line in calls:
-            call = json.loads(line)
-            try:
-                if child is None:
-                    threading.Thread(
-                        target=relay, args=(given["proxy_port"], given["proxy"]), daemon=True
-                    ).start()
-                if child is None or child.poll() is not None:
-                    child = start_chromium(given)
-                answer = run(given, call["code"], call["timeout"])
-            except (OSError, RuntimeError) as exc:
-                answer = {"exit_code": 1, "output": "", "stderr": str(exc)}
-            answers.write(json.dumps(answer) + "\n")
-            answers.flush()
-    finally:
-        if child:
-            child.kill()
-        for file in Path(os.environ["BH_RUNTIME_DIR"]).glob("*.pid"):  # the harness leaves a helper process
-            if found := re.search(r"\d+", file.read_text("utf-8")):
+def seen(pid: int) -> bool:
+    """macOS: whether this program may look at that process. In a box it may look at those of the box only."""
+    info = ctypes.create_string_buffer(136)
+    return ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo(pid, 3, 0, info, 136) > 0
+
+
+def end() -> None:
+    """Take along what Chromium and the harness started. On Linux the box itself does that."""
+    if sys.platform == "darwin":
+        for _ in range(20):
+            found = [pid for pid in range(2, 100_000) if pid != os.getpid() and seen(pid)]
+            if not found:
+                break
+            for pid in found:
                 try:
-                    os.kill(int(found[0]), signal.SIGKILL)
+                    os.kill(pid, signal.SIGKILL)
                 except OSError:
                     pass
+            time.sleep(0.05)
+    os._exit(0)
+
+
+def main() -> None:
+    # Checked while Hermes certainly runs. Without a box, end() would meet the programs of the person.
+    if sys.platform == "darwin" and seen(os.getppid()):
+        sys.exit("There is no box around the browser")
+    given = json.loads(sys.argv[1])
+    calls, answers = queue.Queue(), os.fdopen(os.dup(1), "w", encoding="utf-8")
+    os.dup2(2, 1)  # nothing but answers may reach the caller
+
+    def listen() -> None:
+        for line in sys.stdin:
+            calls.put(json.loads(line))
+        end()  # also in the middle of a call
+
+    threading.Thread(target=listen, daemon=True).start()
+    threading.Thread(target=relay, args=(given["proxy_port"], given["proxy"]), daemon=True).start()
+    child = None
+    while True:
+        call = calls.get()
+        try:
+            if child is None or child.poll() is not None:
+                child = start_chromium(given)
+            answer = run(given, call["code"], call["timeout"])
+        except (OSError, RuntimeError) as exc:
+            answer = {"exit_code": 1, "output": "", "stderr": str(exc)}
+        answers.write(json.dumps(answer) + "\n")
+        answers.flush()
 
 
 if __name__ == "__main__":

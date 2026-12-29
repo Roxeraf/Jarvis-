@@ -34,13 +34,14 @@ IDLE = 600  # seconds after which an unused browser closes
 LONGEST = 600
 KEEP = ("PATH", "LANG", "LC_ALL", "TZ")
 PATTERNS = (
-    "tools/chromium-*/**/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    # The full Chromium does not start on macOS without the window server, which a box must not reach.
+    "browser/chrome-headless-shell-*/chrome-headless-shell",
     "tools/chromium-*/**/chrome-linux*/chrome",
 )
 
 
 def chromium() -> Path | None:
-    """The one that `jarvis hermes setup` installed through Hermes, or the one that JARVIS_CHROMIUM names."""
+    """The one that `jarvis hermes setup` installed, or the one that JARVIS_CHROMIUM names."""
     if named := os.environ.get("JARVIS_CHROMIUM"):
         return Path(named) if Path(named).is_file() else None
     return next((path for pattern in PATTERNS for path in sorted(HOME.glob(pattern), reverse=True)), None)
@@ -74,9 +75,14 @@ class Browser:
         self.temp = Path(tempfile.mkdtemp(prefix=MINE, dir="/tmp")).resolve()  # noqa: S108
         self.proxy = WebProxy(self.temp / "proxy")
         port, proxy_port = _free_ports(2)
-        app = next((p for p in program.resolve().parents if p.suffix == ".app"), program.resolve().parent)
         tools = Path(shot.origin).resolve()
-        read = [HERE, app, tools, tools.with_name("browser_use_page.py"), *_python_paths()]
+        read = [
+            HERE,
+            program.resolve().parent,
+            tools,
+            tools.with_name("browser_use_page.py"),
+            *_python_paths(),
+        ]
         read += [Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()]
         box = Box(
             home=self.temp, temp=self.temp, write=(work, self.temp), read=tuple(read), ports=(port, proxy_port),

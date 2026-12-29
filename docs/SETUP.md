@@ -108,7 +108,9 @@ new tools and instructions.
 
 ### Browser
 
-`jarvis hermes setup` installs Hermes' Chromium (about 170 MB for each context). Hermes then opens websites, clicks and
+`jarvis hermes setup` installs Chromium for each context: Hermes' own on Linux (about 170 MB), and on macOS
+the official build without windows (about 105 MB, with a fixed checksum), because the full one needs access to all your
+programs. Hermes then opens websites, clicks and
 fills in forms in a browser of its own. It is signed in nowhere, starts empty, and reaches public websites only. To use
 another Chromium, set `JARVIS_CHROMIUM` to its path before you start JARVIS.
 
@@ -123,7 +125,8 @@ computer_use = true
 ```
 
 On macOS, also allow CuaDriver under System Settings, Privacy & Security, in "Accessibility" and in "Screen & System
-Audio Recording". `uv run jarvis hermes private computer-use doctor` shows what is missing.
+Audio Recording". macOS may ask by itself when CuaDriver starts for the first time, also
+when you run `hermes computer-use doctor`.
 
 JARVIS asks before it looks at your screen for the first time in a conversation, and then before each click and each
 text. "Approve all of this kind in this chat" saves you the questions for, say, all further clicks, including one on
