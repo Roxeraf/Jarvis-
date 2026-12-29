@@ -20,6 +20,16 @@ from .conftest import DONE, sh, write_config
 works = pytest.mark.skipif(not sandbox.check()[0], reason=f"no isolation here: {sandbox.check()[1]}")
 READ = "import sys,pathlib; sys.stdout.write(pathlib.Path(sys.argv[1]).read_text())"
 SYSTEM_PYTHON = "/usr/bin/python3"
+# macOS hands out the arguments and environment of a process through the kernel call that `ps` uses, without any file.
+PROCARGS = """
+import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+name = (ctypes.c_int * 3)(1, int(sys.argv[1]), int(sys.argv[2]))
+size = ctypes.c_size_t(1 << 20)
+found = ctypes.create_string_buffer(size.value)
+if libc.sysctl(name, 3, found, ctypes.byref(size), None, 0) == 0:
+    print(found.raw[: size.value].decode(errors="replace"))
+"""
 
 
 @pytest.fixture
@@ -107,6 +117,30 @@ def test_other_processes_cannot_be_seen_or_stopped(job):
             box, root / "work", "/bin/sh", "-c", f"cat /proc/{victim.pid}/environ; ps eww {victim.pid}"
         )
         assert "TOP-SECRET" not in done.stdout
+    finally:
+        victim.kill()
+        victim.wait()
+
+
+@works
+@pytest.mark.skipif(sys.platform != "darwin", reason="a macOS kernel call")
+@pytest.mark.parametrize("call", ["38", "49"])  # KERN_PROCARGS, KERN_PROCARGS2
+def test_the_kernel_tells_nothing_about_other_processes(job, call):
+    root, box = job
+    # Not a program of the system: macOS hides the environment of those by itself.
+    victim = subprocess.Popen(
+        [sys.executable, "-c", "import time; print(1, flush=True); time.sleep(60)", "ARGUMENT-SECRET"],
+        env={"HIDDEN": "TOP-SECRET"},
+        stdout=subprocess.PIPE,
+    )
+    try:
+        victim.stdout.readline()
+        probe = [SYSTEM_PYTHON, "-c", PROCARGS, call, str(victim.pid)]
+        if call == "49":
+            assert "ARGUMENT-SECRET" in subprocess.run(probe, capture_output=True, text=True).stdout
+        for browser in (False, True):
+            done = inside(dataclasses.replace(box, browser=browser), root / "work", *probe)
+            assert "SECRET" not in done.stdout
     finally:
         victim.kill()
         victim.wait()

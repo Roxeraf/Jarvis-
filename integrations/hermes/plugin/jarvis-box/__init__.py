@@ -14,7 +14,9 @@ import sys
 from pathlib import Path
 
 from hermes_sdk import Plugin
-from hermes_sdk.hooks import ToolBlock, tool
+from hermes_sdk.hooks import RequestApproval, ToolBlock, tool
+from hermes_sdk.middleware import Forward, MiddlewareContext, Next, Return, ToolExecution, tool_execution
+from hermes_sdk.providers import interrupted
 from hermes_sdk.terminal import (
     EnvironmentConnectionError,
     HostLaunch,
@@ -24,10 +26,13 @@ from hermes_sdk.terminal import (
     sanitize_task_id_for_path,
 )
 
+from . import screen
+from .browser import browse
 from .sandbox import Box, SandboxError, check, prefix
 
 plugin = Plugin()
 HOME = Path(__file__).resolve().parents[2]  # <hermes home>/plugins/jarvis-box
+TASK = re.compile(r":jarvis-task-")
 CONVERSATION = re.compile(r":jarvis-(?:task-job_[0-9a-f]{16}-\d+-)?(conv_[0-9a-f]{16})$")
 JOB = re.compile(r":jarvis-(job_[0-9a-f]{16})-\d+$")
 JOB_TOOLS = {"terminal", "process_manage", "read_file", "write_file", "patch", "search_files", "todo_list"}
@@ -124,13 +129,50 @@ class JarvisBox(TerminalEnvironmentProvider):
 plugin.provider(JarvisBox())
 
 
+def _names(event) -> tuple[str, ...]:
+    # Hermes may continue a long session under a new ID, but not under a new conversation ID.
+    return tuple(f":{name}" for name in (event.session_id, event.conversation_id, event.task_id) if name)
+
+
+def _chat(event) -> str | None:
+    return next((found[1] for name in _names(event) if (found := CONVERSATION.search(name))), None)
+
+
 @plugin.on(tool.before_call)
 def limit_jobs(ctx, event) -> ToolBlock | None:
     """A coding job works in its clone. It reads foreign code, so nothing that it can call reaches further."""
-    # Hermes may continue a long session under a new ID, but not under a new conversation ID.
-    names = (event.session_id, event.conversation_id, event.task_id)
-    if any(JOB.search(f":{name}") for name in names) and event.tool_name not in JOB_TOOLS:
+    if any(JOB.search(name) for name in _names(event)) and event.tool_name not in JOB_TOOLS:
         return ToolBlock(
             f"{event.tool_name} is not available in a coding job. Use the file and terminal tools."
         )
     return None
+
+
+@plugin.on(tool.before_call)
+def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
+    """Programs of the person cannot be put into a box, so the person decides. Hermes itself asks for each input."""
+    if event.tool_name != "computer_use":
+        return None
+    chat = _chat(event)
+    if chat is None or any(TASK.search(name) for name in _names(event)):
+        # A background task may start again after a crash, and nobody watches the screen for it.
+        return ToolBlock(
+            "Programs on this computer can only be used in a conversation, not in the background"
+        )
+    return None if screen.allowed(chat) else RequestApproval(screen.QUESTION, rule_key=f"screen:{chat}")
+
+
+@plugin.middleware(tool_execution)
+def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> Forward | Return:
+    if event.tool_name == "browser_exec":
+        # Hermes' browser tool never runs outside of the sandbox. There is no way back to the original.
+        if not (chat := _chat(event)):
+            return Return('{"error": "The browser is only available in a conversation"}')
+        folder = Path(os.environ["JARVIS_FILES"]).resolve() / chat
+        return Return(browse(chat, folder, dict(event.args), interrupted))
+    if event.tool_name == "computer_use" and (chat := _chat(event)):
+        screen.allow(chat)  # the call only gets here after the person agreed
+        done = next_call()
+        screen.remember(HOME / "box" / chat, done.value)
+        return done
+    return next_call()

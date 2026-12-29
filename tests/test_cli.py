@@ -1,8 +1,10 @@
 import stat
 import tomllib
 
+import httpx
 import pytest
 
+import jarvis.cli
 from jarvis.cli import main
 from jarvis.config import hash_token, load
 
@@ -80,3 +82,32 @@ def test_the_business_context_gets_no_login(cli, tmp_path):
     for command in ("model", "auth", "login"):
         with pytest.raises(AssertionError, match="locked"):
             cli("hermes", "business", command)
+
+
+def test_setup_prepares_a_hermes_that_keeps_packages_per_home(cli, tmp_path, monkeypatch):
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    hermes = programs / "hermes"
+    hermes.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1 $2" = "pm repair" ]; then mkdir -p "$HERMES_HOME"; echo x >> "$HERMES_HOME/repaired"; exit 0; fi\n'
+        '[ -e "$HERMES_HOME/repaired" ] || { echo "Run: hermes pm repair" >&2; exit 1; }\n'
+        '[ "$1" != --version ] || echo "Hermes Agent v1.1.2"\n'
+    )
+    hermes.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}:/usr/bin:/bin")
+    monkeypatch.setenv("JARVIS_CHROMIUM", "/bin/sh")  # nothing is downloaded
+    cli("init")
+    cli("hermes", "setup")
+    cli("hermes", "setup", "--force")
+    for context in load().contexts.values():
+        assert (context.hermes_home / "repaired").read_text() == "x\n"
+
+
+def test_a_changed_browser_download_is_not_installed(tmp_path, monkeypatch, capsys):
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"something else"))
+    )
+    monkeypatch.setattr(jarvis.cli.httpx, "stream", client.stream)
+    assert "not the expected file" in jarvis.cli._install_shell(tmp_path)
+    assert list((tmp_path / "browser").iterdir()) == []

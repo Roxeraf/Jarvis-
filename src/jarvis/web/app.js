@@ -194,15 +194,16 @@ function jobCard(job) {
     el("div", { class: "head meta" }, `${projectName(job.project)}, ${day(job.created_at)}`, simulated(job)), rail(job));
 }
 function approvalCard(approval) {
-  const decide = (approve) => attempt(async () => {
-    await api("POST", `/approvals/${approval.id}`, { approve });
+  const decide = (approve, whole_chat = false) => attempt(async () => {
+    await api("POST", `/approvals/${approval.id}`, { approve, whole_chat });
     await loadAll(); render(true);
   });
   return el("div", { class: "approval" },
     el("strong", {}, approval.kind === "job" ? `Start this work? ${approval.title}` : approval.title),
     approval.kind === "job" && el("p", { class: "meta" }, `${projectName(approval.payload.project)}, by ${approval.payload.worker}${approval.payload.reason ? `: ${approval.payload.reason}` : ""}`),
     el("div", { class: "detail" }, approval.detail),
-    el("div", { class: "actions" }, el("button", { class: "primary", onclick: decide(true) }, "Approve"), el("button", { class: "quiet", onclick: decide(false) }, "Decline")));
+    approval.payload.whole_chat && el("p", { class: "meta" }, "Approving all of this kind also covers buttons such as Send or Buy."),
+    el("div", { class: "actions" }, el("button", { class: "primary", onclick: decide(true) }, "Approve"), approval.payload.whole_chat && el("button", { class: "quiet", onclick: decide(true, true) }, "Approve all of this kind in this chat"), el("button", { class: "quiet", onclick: decide(false) }, "Decline")));
 }
 
 // The last line of a job report is for the gateway, not for the person.

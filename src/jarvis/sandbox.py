@@ -84,6 +84,8 @@ class Box:
     network: str = "none"
     keychain: bool = False  # only for a program whose own login is stored there
     siblings: tuple[Path, ...] = ()  # files that are replaced through a temporary file beside them
+    ports: tuple[int, ...] = ()  # local ports between its own processes, although it has no network
+    browser: bool = False  # what Chromium needs from macOS to draw pages
 
 
 def toolchains() -> list[Path]:
@@ -165,8 +167,12 @@ def seatbelt_profile(box: Box) -> str:
         # launchd answers every process of this account. This keeps its usual client out of reach.
         '(deny process-exec (literal "/bin/launchctl"))',
         "(allow signal (target same-sandbox))",
+        # `deny default` covers neither of these. Each alone still gives out the arguments and the environment of the
+        # person's other programs, where keys may stand.
+        "(deny process-info*)",
         "(allow process-info* (target same-sandbox))",
         "(allow sysctl-read)",
+        '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
         "(allow pseudo-tty)",
         "(allow ipc-posix-sem)",
         '(allow iokit-open (iokit-registry-entry-class "RootDomainUserClient"))',
@@ -215,6 +221,19 @@ def seatbelt_profile(box: Box) -> str:
             ' (global-name "com.apple.SystemConfiguration.DNSConfiguration")'
             ' (global-name "com.apple.networkd") (global-name "com.apple.trustd")'
             ' (global-name "com.apple.trustd.agent"))',
+        ]
+    if box.ports:
+        # On Linux the box has a loopback interface of its own.
+        lines += [
+            f'(allow network-bind network-inbound (local ip "localhost:{port}"))\n'
+            f'(allow network-outbound (remote ip "localhost:{port}"))'
+            for port in box.ports
+        ]
+    if box.browser:
+        lines += [
+            # Its processes find each other through this name.
+            "(allow mach-register mach-lookup"
+            ' (global-name-regex #"^org\\.chromium\\.Chromium\\.MachPortRendezvousServer\\.[0-9]+$"))',
         ]
     if box.keychain:
         chain = Path.home() / "Library/Keychains"

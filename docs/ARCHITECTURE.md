@@ -97,6 +97,7 @@ does not depend on a model behaving. If the box does not work on a computer, no 
 | Claude Code | Its clone, its program, its own login and session state | The clone without `.git`, its session state | Yes |
 | Codex | As Claude Code, clone read-only. Not started on macOS, see below | Its login file | Yes |
 | Hermes' terminal and file tools | One folder per conversation, Hermes' skills | That folder | None |
+| Hermes' browser and the Python that drives it | One folder per conversation, Chromium, Hermes' own program | That folder, an empty browser profile | Public websites only |
 | Hermes as a coding worker | The clone of the job, Hermes' skills | The clone without `.git` | None |
 
 Not visible anywhere: `secrets.toml`, `config.toml`, the database, Hermes homes, other projects, other
@@ -107,12 +108,26 @@ Docker socket.
   it only inside a box. The result reaches your repository as a bundle file.
 - Hermes runs its shell through its documented terminal backend interface. Without the `jarvis-box` plugin the
   backend does not exist, and Hermes loses these tools instead of using your computer directly.
+- Hermes runs the Python of its browser tool directly on your computer, whatever terminal backend is chosen. The
+  plugin replaces that step through Hermes' documented tool middleware: the same tool runs together with Chromium in a
+  box without a network. A small proxy outside passes on connections to public addresses, and refuses your computer and
+  your home network. The browser is signed in nowhere and forgets everything when it closes.
+- `computer_use` cannot run in a box, because it uses your real programs. It is off unless you turn it on for one
+  context, and never available to background tasks and coding jobs. Hermes asks before each click and each text, and
+  the plugin asks once per conversation before the first look at the screen. JARVIS shows the name of the button
+  instead of Hermes' number. No second model may answer for you (`approvals.mode: manual`).
 - Claude Code needs its own login to work, so its box contains it. It has no shell there, and the setting that
   allowed one is gone.
 - Codex runs commands in its own Seatbelt box, and macOS does not allow one box inside another. JARVIS therefore does
   not start Codex on macOS.
 
-Limits: a box is not a virtual machine, and a flaw in the kernel would break it. Setup commands have a network and can
+Limits of the browser: Chromium runs without its own inner sandbox, because the box takes its place, so a website that breaks
+Chromium could read the files of that one conversation. The browser may send forms to public websites without asking.
+Limits of computer use: if you approve a kind of step for the whole conversation, that also covers a button that sends
+or buys something. Pictures of your screen go to the provider of the chosen model.
+
+Limits: a box is not a virtual machine, and a flaw in the kernel would break it. On macOS a program that detaches itself on
+purpose may outlive its job. It stays in its box. Setup commands have a network and can
 send the project's code away; on Linux they also reach services on this computer. The Hermes process itself, its web
 tools and its model run outside a box. There is no limit on memory or disk use, only on time. On
 macOS, launchd still answers a program that speaks to it directly. It refused to say anything about an existing service,

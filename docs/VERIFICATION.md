@@ -1,6 +1,6 @@
 # Verification
 
-State of 28 December 2026 for v0.2, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
+State of 29 December 2026 for v0.2, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
 bubblewrap. Mac means macOS 27 on Apple silicon with Seatbelt.
 
 Four words are used strictly:
@@ -15,14 +15,23 @@ Four words are used strictly:
 
 | Check | State | Evidence |
 | --- | --- | --- |
-| Hermes researches and creates a file without Claude or Codex | Real Hermes, scripted model. A real web search and page fetch worked | `test_hermes_works_alone_in_a_folder_of_its_own`, `test_hermes_works_in_the_background_with_web_and_files` |
-| Hermes changes code in an isolated project and passes an independent check | Real Hermes, scripted model | `test_hermes_codes_in_a_clone_and_is_checked_by_jarvis` |
-| Claude Code still works as a worker | **Real model**, inside Seatbelt on a Mac | `test_live_claude.py`; whole jobs with stand-ins in `test_workers.py` |
-| Hermes plans, Claude implements, Hermes judges | **Real model** with v0.1, before the sandbox. With v0.2 only stand-ins | see "Real jobs", `test_workers.py` |
+| Hermes researches and creates a file without Claude or Codex | **Real model** | `test_hermes_works_alone_in_a_folder_of_its_own`, `test_hermes_works_in_the_background_with_web_and_files` |
+| Hermes changes code in an isolated project and passes an independent check | **Real model** | `test_hermes_codes_in_a_clone_and_is_checked_by_jarvis` |
+| Claude Code still works as a worker, also when the person names it | **Real model**, inside Seatbelt on a Mac | `test_live_claude.py`; whole jobs with stand-ins in `test_workers.py` |
+| Hermes plans, Claude implements, Hermes judges | **Real model** | see "Real jobs", `test_workers.py` |
 | A chosen route is kept, a forbidden one is refused | Stand-in for the model, real rules | `test_routes.py` |
 | Files outside and secrets stay closed without a cooperating model | **Hostile programs** | `test_sandbox.py`, `test_hermes_cannot_leave_its_folder` |
 | Cancelling, failed tests, restart, limits | Real Hermes, scripted model, and stand-ins | `test_cancelling_a_hermes_job_stops_the_run`, `test_a_crash_never_leaves_two_hermes_runs`, `test_tasks.py`, `test_routes.py` |
 | Private and business stay apart; business login stays off | Rules tested, no business account used | `test_security.py`, `test_routes.py`, `test_cli.py` |
+
+## Browser and computer use
+
+| Check | State | Evidence |
+| --- | --- | --- |
+| Hermes opens pages, clicks and saves files with its browser | Real Hermes, real Chromium, scripted model, Linux and macOS | `test_the_browser_works_in_a_box_and_only_reaches_websites` |
+| The browser and its Python see no keys, no gateway, no home network | **Hostile program** through the same test, and rules | the same, `test_browser.py` |
+| Hermes sees the screen and types only after approval | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_programs_are_only_used_with_approval` |
+| The question names the button | Rules | `test_browser.py` |
 
 ## Attempts to break out
 
@@ -31,8 +40,10 @@ of the job, directly, through links and through `..`; write and delete outside; 
 at and stop other processes; and connect to a local port. A git filter planted in a clone does start, but cannot leave the
 box. The live test repeats the file, secret, environment and network attempts through Hermes' own tools.
 
-The Mac run found one real gap, now closed and tested: a boxed program could read and write terminal windows of the same
-account.
+The Mac runs found two real gaps, both closed and tested. A boxed program could read and write terminal windows of the
+same account (closed before v0.2 was merged). And v0.2 as merged let a boxed program ask the kernel for the arguments and
+the environment of the person's other programs, where keys may stand. `ps` was blocked, but not the kernel call behind it.
+Run `jarvis hermes setup --force` after the update, because Hermes uses its own copy of the profile.
 
 By hand on the Mac, in a box: no access to the Keychain entry of Claude Code, no start of programs with `open`, no control
 of other programs with AppleScript, no internet and no gateway port, no reading of the home folder.
@@ -50,23 +61,35 @@ and the question to Hermes now state these limits.
 A second real job on the same day ran through to `succeeded` in about 30 seconds: 3 tests passed on the clean clone and
 Hermes accepted the evidence. Claude Code estimated it at $0.06; it used a subscription.
 
+Four more jobs followed on 29 December 2026 with v0.2 on the Mac, each at the first attempt:
+
+| Request | Worked | Checked by JARVIS | Time |
+| --- | --- | --- | --- |
+| Find the current Python version and write it to a file | Hermes alone, no job | The version was right | 36 s |
+| A small function, "do it yourself" | Hermes | 2 of 2 tests on a clean clone | 46 s |
+| A small function, "with Claude Code" | Claude Code | 6 of 6 tests | 28 s |
+| Hermes plans and judges, Claude implements | Both | 4 of 4 tests | 32 s |
+
+Claude Code estimated the last two at $0.06 and $0.07; it used a subscription. No API cost was recorded. In the first
+job Hermes named the download page as its source although it could not open it and only had search results.
+
 ## Test runs
 
 ```
                                    Linux        Mac
-real Hermes 1.1.2, scripted model  14 passed    14 passed
-all other tests                    87 passed    86 passed
+real Hermes 1.1.2, scripted model  16 passed    15 passed
+all other tests                    106 passed   107 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The web test ran on Linux only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
 
 ## Not verified
 
-- The new Hermes routes (own work, background tasks, coding) with a real model.
+- Background tasks, the browser and computer use with a real model.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
-- How reliably a real model words tasks and judges evidence. There are two real jobs so far.
+- How reliably a real model words tasks and judges evidence. There are six real jobs so far.
 - Phone access through a private network, a call with a real microphone, and Windows.
 
 ## Known limits

@@ -1,6 +1,6 @@
 """JARVIS: a thin gateway on top of Hermes Agent."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 # The Hermes release this version is written and tested against.
 HERMES_VERSION = "1.1.2"

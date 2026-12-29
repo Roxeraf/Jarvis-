@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
+
+import httpx
 
 from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
@@ -23,9 +28,11 @@ PORTS = 8652
 LOGIN_COMMANDS = ("model", "auth", "login", "setup", "portal", "connections")
 HERMES_SETTINGS = {
     "terminal.backend": "jarvis_box",
-    "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "memory", "session_search", "skills", "todo"]',
+    "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "browser-use", "memory", "session_search", "skills", "todo"]',
     # Installed by default, and not limited by the list above: tools for a paired phone.
     "agent.disabled_toolsets": '["mobile_device"]',
+    # The person decides, never a second model.
+    "approvals.mode": "manual",
     "tools.tool_search.enabled": "off",
     "fallback_providers": "[]",  # another account could cost money, so Hermes never changes to one by itself
 }
@@ -158,9 +165,66 @@ def _hermes_version(config: Config) -> str | None:
     return found[1] if found else None
 
 
+# On macOS the Chromium of Hermes needs the window server, and with it all programs of the person. This is the official
+# build of the same browser without windows. Hermes has no package for it.
+SHELL_VERSION = "158.0.8127.88"
+SHELL_URL = "https://storage.googleapis.com/chrome-for-testing-public/{version}/mac-{cpu}/chrome-headless-shell-mac-{cpu}.zip"
+SHELL_SHA256 = {
+    "arm64": "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
+    "x64": "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548",
+}
+
+
+def _install_shell(hermes_home: Path) -> str | None:
+    """Install the browser for macOS once. Returns what went wrong."""
+    target = hermes_home / "browser" / f"chrome-headless-shell-{SHELL_VERSION}"
+    if (target / "chrome-headless-shell").is_file():
+        return None
+    cpu = "arm64" if platform.machine() == "arm64" else "x64"
+    print(f"  Installing Chromium {SHELL_VERSION} (about 105 MB)", flush=True)
+    target.parent.mkdir(exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        archive, digest = Path(folder) / "browser.zip", hashlib.sha256()
+        try:
+            with (
+                httpx.stream("GET", SHELL_URL.format(version=SHELL_VERSION, cpu=cpu), timeout=60) as answer,
+                archive.open("wb") as file,
+            ):
+                answer.raise_for_status()
+                for part in answer.iter_bytes():
+                    digest.update(part)
+                    file.write(part)
+        except (httpx.HTTPError, OSError) as exc:
+            return f"the download failed: {exc}"
+        if digest.hexdigest() != SHELL_SHA256[cpu]:
+            return "the download is not the expected file and was deleted"
+        done = subprocess.run(
+            ["/usr/bin/ditto", "-x", "-k", str(archive), folder], capture_output=True, text=True
+        )
+        unpacked = Path(folder) / f"chrome-headless-shell-mac-{cpu}"
+        if done.returncode or not (unpacked / "chrome-headless-shell").is_file():
+            return f"the download could not be unpacked: {done.stderr.strip()[-300:]}"
+        shutil.rmtree(target, ignore_errors=True)
+        unpacked.rename(target)
+    return None
+
+
 def cmd_hermes_setup(args: argparse.Namespace) -> None:
     """Prepare one separate Hermes home per context through the documented Hermes commands."""
     config = load()
+    for name, context in config.contexts.items():
+        # A Hermes from the installer keeps its Python packages per home, and starts in a new one only after this.
+        try:
+            first = subprocess.run(
+                [config.hermes_command, "--version"],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "HERMES_HOME": str(context.hermes_home)},
+            )
+        except OSError:
+            break  # reported below
+        if first.returncode and "hermes pm repair" in first.stderr:
+            _hermes(config, name, "pm", "repair")
     version = _hermes_version(config)
     if version is None:
         raise ConfigError(
@@ -203,10 +267,27 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
                 shutil.copyfile(_assets() / "plugin" / item / file, plugin / file)
             _hermes(config, name, "plugins", "enable", item)
         shutil.copyfile(Path(sandbox.__file__), plugin / "sandbox.py")
+        for file in ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"):
+            shutil.copyfile(_assets() / "plugin" / "jarvis-box" / file, plugin / file)
         # The shell, file and code tools of Hermes run in the sandbox of the jarvis-box plugin. Without that
         # plugin the backend does not exist, and Hermes refuses the tools instead of using this machine.
-        for key, value in HERMES_SETTINGS.items():
+        settings = dict(HERMES_SETTINGS)
+        if context.computer_use:
+            toolsets = json.loads(settings["platform_toolsets.api_server"])
+            settings["platform_toolsets.api_server"] = json.dumps([*toolsets, "computer_use"])
+        # Otherwise Hermes refuses the screen of this machine, because its terminal runs in a sandbox.
+        settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
+        for key, value in settings.items():
             _hermes(config, name, "config", "set", key, value)
+        own = bool(os.environ.get("JARVIS_CHROMIUM"))
+        if sys.platform == "darwin" and not own and (problem := _install_shell(context.hermes_home)):
+            print(f"  The browser is missing, {problem}. Everything else works. Run this again later.")
+        packages = [] if own or sys.platform == "darwin" else ["chromium"]
+        packages += ["cua-driver"] if context.computer_use else []
+        if packages and _hermes(config, name, "pm", "install", *packages, check=False).returncode:
+            print(
+                f"  Hermes could not install {' and '.join(packages)}. Everything else works. Run this again later."
+            )
         _hermes(config, name, "kanban", "init")
     print("\nNow choose a model for each context, for example:")
     for name in config.contexts:
@@ -306,12 +387,14 @@ async def _doctor(config: Config) -> bool:
         good, detail = check(again=True)
         print(f"JARVIS {__version__}, configuration {config.home / 'config.toml'}")
         print(f"  Isolation: {detail if good else 'not working, no job can run. ' + detail}")
-        for name in config.contexts:
+        for name, context in config.contexts.items():
             status = await jarvis.hermes_status(name)
             good &= status["connected"]
             print(
                 f"  Hermes {name}: "
                 + (f"connected, version {status['version']}" if status["connected"] else status["error"])
+                + (", locked: no model and no login" if context.locked else "")
+                + (", may use your screen and programs after asking" if context.computer_use else "")
             )
         for worker in await jarvis.worker_status():
             print(
