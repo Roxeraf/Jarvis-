@@ -95,7 +95,7 @@ class HermesTasks:
         store.update_job(jid, worker_session=run_id)
 
         async def ask(_client: HermesClient, run_id: str, control: dict) -> None:
-            self.engine.chat.surface(conversation, run_id, control)
+            await self.engine.chat.surface(conversation, run_id, control)
 
         log, error = Output(), None
         try:

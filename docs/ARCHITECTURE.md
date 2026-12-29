@@ -112,19 +112,31 @@ Docker socket.
   plugin replaces that step through Hermes' documented tool middleware: the same tool runs together with Chromium in a
   box without a network. A small proxy outside passes on connections to public addresses, and refuses your computer and
   your home network. The browser is signed in nowhere and forgets everything when it closes.
+- Reading websites is free. A request that carries data (any method but GET, HEAD and OPTIONS, a body, a WebSocket) is
+  held back by the proxy until the person agrees once in the conversation. Hermes asks for it with a line
+  `# send: <website>` in its code. To see this for https, too, the proxy opens the encryption with a key that exists for
+  that one browser only. No other program trusts the key, and the proxy checks the real certificates.
 - `computer_use` cannot run in a box, because it uses your real programs. It is off unless you turn it on for one
-  context, and never available to background tasks and coding jobs. Hermes asks before each click and each text, and
-  the plugin asks once per conversation before the first look at the screen. JARVIS shows the name of the button
-  instead of Hermes' number. No second model may answer for you (`approvals.mode: manual`).
+  context, and never available to background tasks and coding jobs. You agree once per conversation. Hermes still asks
+  the gateway before each input, and no second model may answer (`approvals.mode: manual`). The gateway answers for
+  harmless steps by itself and writes them into the event log. It passes on to you what sends, buys, pays, deletes or
+  publishes, clicks that nobody can name, and every step in programs for passwords, settings, commands and money, and on
+  the page of JARVIS itself (`screen_rules.py`). To name a button, the plugin reads what Hermes knows about the window
+  at that moment. Hermes has no interface for this. If the names are missing, you are asked.
+- Hermes' own tool cannot start a program that is not running. `open_on_screen` of the plugin does that on macOS with
+  `open`. It takes the name of an installed program and a web address, never a file or an option.
 - Claude Code needs its own login to work, so its box contains it. It has no shell there, and the setting that
   allowed one is gone.
 - Codex runs commands in its own Seatbelt box, and macOS does not allow one box inside another. JARVIS therefore does
   not start Codex on macOS.
 
 Limits of the browser: Chromium runs without its own inner sandbox, because the box takes its place, so a website that breaks
-Chromium could read the files of that one conversation. The browser may send forms to public websites without asking.
-Limits of computer use: if you approve a kind of step for the whole conversation, that also covers a button that sends
-or buys something. Pictures of your screen go to the provider of the chosen model.
+Chromium could read the files of that one conversation. An address can carry data, too, and the proxy does not hold back a page that Hermes opens. After you agreed, Hermes may
+send to any public website in that conversation.
+Limits of computer use: the gateway knows a step only by the name of the button, the program and the window. A misleading
+name, a picture without text, or the Return key in a web form can do something serious without a question. So a website
+that tricks Hermes could act in your browser with your sign-ins once you agreed in that conversation. Pictures of your
+screen go to the provider of the chosen model.
 
 Limits: a box is not a virtual machine, and a flaw in the kernel would break it. On macOS a program that detaches itself on
 purpose may outlive its job. It stays in its box. Setup commands have a network and can

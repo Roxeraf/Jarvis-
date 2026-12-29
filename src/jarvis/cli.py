@@ -274,7 +274,9 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
         settings = dict(HERMES_SETTINGS)
         if context.computer_use:
             toolsets = json.loads(settings["platform_toolsets.api_server"])
-            settings["platform_toolsets.api_server"] = json.dumps([*toolsets, "computer_use"])
+            settings["platform_toolsets.api_server"] = json.dumps(
+                [*toolsets, "computer_use", "jarvis-screen"]
+            )
         # Otherwise Hermes refuses the screen of this machine, because its terminal runs in a sandbox.
         settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
         for key, value in settings.items():

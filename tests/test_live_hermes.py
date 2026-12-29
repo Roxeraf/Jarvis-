@@ -259,6 +259,15 @@ def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
     seen = browse(f"import os; print('ENV', dict(os.environ)); print(open({str(secret)!r}).read())")
     assert secret.exists() and "Error" in seen
     assert "JARVIS_TOOL_TOKEN" not in seen and "API_SERVER_KEY" not in seen
+    sent = live.post(
+        f"/conversations/{cid}/messages",
+        text=use("browser_exec", code="# send: example.com\nprint(6 * 7)"),
+        key=os.urandom(8).hex(),
+    )
+    [question] = wait(lambda: live.get("/approvals"), 60, "JARVIS asks")
+    assert "example.com" in question["title"] and "print(6 * 7)" in question["detail"], question
+    live.post(f"/approvals/{question['id']}", approve=False)
+    assert "42" not in live.answer(cid, sent["id"])
     for url in (
         f"http://127.0.0.1:{live.port}/",
         f"http://localhost:{live.hermes_port}/health",
@@ -272,39 +281,39 @@ def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
 
 
 @pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")
-def test_programs_are_only_used_with_approval(live):
+def test_the_person_agrees_once_before_programs_are_used(live):
     window = subprocess.Popen(
-        ["xterm", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
+        ["xterm", "-class", "Notes", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
     )
     try:
         cid = live.post("/conversations", context="private")["id"]
 
-        def ask(approve: bool | None, *titles: str, whole_chat: bool = False, **arguments) -> str:
+        def ask(approve: bool | None, *titles: str, tool: str = "computer_use", **arguments):
             sent = live.post(
                 f"/conversations/{cid}/messages",
-                text=use("computer_use", **arguments),
+                text=use(tool, **arguments),
                 key=os.urandom(8).hex(),
             )
             for title in titles:
                 [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
                 assert title in question["title"] + question["detail"], question
-                live.post(f"/approvals/{question['id']}", approve=bool(approve), whole_chat=whole_chat)
+                live.post(f"/approvals/{question['id']}", approve=bool(approve))
             return live.answer(cid, sent["id"])
 
+        question = "May JARVIS use your computer"
+        if sys.platform == "darwin":  # nothing opens on the screen of a person who runs the tests
+            assert "opened" not in ask(False, question, tool="open_on_screen", app="Safari")
         time.sleep(1)
-        assert "Letter" not in ask(False, "see your screen", action="list_windows")
-        assert "Letter" in ask(True, "see your screen", action="capture")
-        assert "Letter" in ask(None, action="list_windows")  # looking was approved for this conversation
-        refused = ask(False, "Letter", action="click", element=0)
-        assert (
-            "ok" not in refused.lower().split("error")[0]
-            and "denied" in refused.lower()
-            or "BLOCKED" in refused
-        )
-        ask(True, "type 'hello'", action="type", text="hello")
-        ask(True, "type 'again'", whole_chat=True, action="type", text="again")
-        ask(None, action="type", text="more")  # the same kind needs no further question, another one does
-        ask(False, "key 'return'", action="key", keys="return")
+        assert "Letter" not in ask(False, question, action="list_windows")
+        assert "Letter" in ask(True, question, action="capture")
+        assert "Letter" in ask(None, action="list_windows")
+        # The person agreed, so harmless steps need no further question.
+        for step in ({"action": "type", "text": "hello"}, {"action": "key", "keys": "return"}):
+            assert "error" not in ask(None, **step).lower()
+        assert "Letter" in ask(None, action="capture")
+        # Nobody can tell what a click at a bare position does.
+        refused = ask(False, "Program: Notes, window: Letter", action="click", coordinate=[5, 5])
+        assert "denied" in refused.lower() or "BLOCKED" in refused
         assert not live.get("/approvals")
     finally:
         window.kill()

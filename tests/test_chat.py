@@ -1,4 +1,7 @@
 import asyncio
+import json
+
+from jarvis import screen_rules
 
 from .conftest import DONE
 
@@ -157,3 +160,42 @@ async def test_hermes_permission_prompt_is_forwarded(harness):
         await asyncio.sleep(0.05)
     await harness.post(f"/approvals/{waiting[0]['id']}", approve=False)
     assert (await harness.reply(cid))["reply"] == "deny"
+
+
+async def test_harmless_steps_on_the_screen_are_asked_once(harness):
+    box = harness.jarvis.config.contexts["private"].hermes_home / "box"
+
+    async def brain(body, run):
+        cid = harness.jarvis.store.one("SELECT id FROM conversations")["id"]
+        said = []
+        rule = {"description": screen_rules.QUESTION + "\nMore", "command": "x (plugin approval rule)"}
+        steps = [
+            ("click Search (button)", None),
+            ("", rule),
+            ("click Search (button)", None),
+            ("click Send (button)", None),
+        ]
+        for number, (named, asked) in enumerate(steps):
+            step = f"click element #{number}"
+            (box / cid).mkdir(parents=True, exist_ok=True)
+            shown = {"step": step, "named": named, "app": "Safari", "window": "Start"}
+            (box / cid / "screen.json").write_text(json.dumps(shown))
+            asked = asked or {"command": f"computer_use: {step}"}
+            run["pending_controls"] = [{"prompt_id": f"p{number}", "execution_generation": 1, **asked}]
+            while run["pending_controls"]:
+                await asyncio.sleep(0.02)
+            said.append(run["choice"]["choice"])
+        return " ".join(said)
+
+    harness.hermes.brain = brain
+    cid = await harness.conversation()
+    await harness.post(f"/conversations/{cid}/messages", 202, text="Run", key="message-1")
+    seen = []
+    while len(seen) < 3:
+        for waiting in await harness.get("/approvals"):
+            seen.append(waiting["title"] + "|" + waiting["detail"])
+            await harness.post(f"/approvals/{waiting['id']}", approve=True)
+        await asyncio.sleep(0.05)
+    assert (await harness.reply(cid))["reply"] == "once once once once"
+    # Before the person agreed even a harmless step is a question, and afterwards only the serious one.
+    assert "click Search" in seen[0] and seen[1].startswith(screen_rules.QUESTION) and "click Send" in seen[2]
