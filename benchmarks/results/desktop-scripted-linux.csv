@@ -1,0 +1,7 @@
+suite,task,way,success,repeat,seconds,model_calls,tool_calls,tool_errors,input_tokens,cached_tokens,output_tokens,reasoning_tokens,asked,auto_answered,model,system,hermes,jarvis
+desktop,form-two,steps,True,0,14.95,30,29,0,532023,508224,1689,0,1,18,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322
+desktop,form-one,steps,True,0,4.78,16,15,0,242540,224192,882,0,1,9,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322
+desktop,form-two,compact,True,0,7.88,10,9,0,146110,129152,701,0,1,18,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322
+desktop,form-urgent,compact,True,0,5.6,8,7,0,112298,96576,503,0,1,10,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322
+desktop,form-one,compact,True,0,4.16,6,5,0,81705,66880,389,0,1,9,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322
+desktop,form-urgent,steps,True,0,4.57,18,17,0,279565,260352,997,0,1,10,scripted,Linux x86_64,1.1.2 d8778557d3,518b311322

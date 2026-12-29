@@ -13,7 +13,7 @@ person less often than it must? Everything runs through the real JARVIS gateway,
 | `guard/` | A Hermes plugin for the temporary home only. It keeps every window except the practice form from the model |
 | `scripted.py` | A script in the place of the model. It proves that a way works, it says nothing about a model's judgement |
 | `run.py` | Runs the tasks in a random but fixed order and writes one JSON line for each run |
-| `states.jsonl`, `replay.py` | 134 invented, labelled decisions, and who gets them right: rules, Hermes or TypeSafe Jev |
+| `states.json`, `replay.py` | 134 invented, labelled decisions, and who gets them right: rules, Hermes or TypeSafe Jev |
 | `report.py` | Turns result files into tables |
 
 ## The ways that are compared
@@ -90,14 +90,17 @@ What limits them:
 
 - Three runs for each case show large differences only. All tasks are short, and nobody measured long ones.
 - `today` on the desktop was measured twice. In the first round the guard dropped a valid answer of Hermes in one run,
-  so the table shows the second. The first (`desktop-real-mac-first-today.jsonl`) had 14 questions, 8 calls and
+  so the table shows the second. The first (`desktop-real-mac-first-today.csv`) had 14 questions, 8 calls and
   30.7 seconds: the model does not always choose the same way.
 - In that second round Hermes changed one of its own skills in a run, and the three runs after it saw the change. Since
   then each run starts with the same skills. `today` also has one failed tool call in each run there, because the guard
   refuses the first look at the whole screen.
 - `form-one` in the first round was judged again. The task left open whether the full stop belongs to the note.
 - A trial run before the measurement, not in the table, saved an empty entry first.
-- The JSON lines of the Mac in `results/` hold the numbers of each run without the conversation. `asked` is a count.
+- All of this was measured before JARVIS got its character and its fact memory (PR 9). They add about 1,900 tokens to
+  each request, which every way pays for each model call.
+- The files in `results/` hold the numbers of each run only, not what was said. `report.py --csv` makes them from the
+  full results, which stay out of the repository.
 
 To repeat the comparison as it was, check out `62cf1ed`. Later versions have the desktop text in `SOUL.md`, so `today` and
 `compact` are the same on the desktop.

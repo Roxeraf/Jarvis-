@@ -1,7 +1,12 @@
-"""Turn result files into tables. `python -m benchmarks.report results.jsonl ...` prints Markdown."""
+"""Turn result files into tables. `python -m benchmarks.report results.jsonl ...` prints Markdown.
+
+With `--csv out.csv` it writes the numbers of each run instead. Only such files belong into the repository, because the
+full results also hold what was said and paths of the computer.
+"""
 
 from __future__ import annotations
 
+import csv
 import json
 import sys
 from pathlib import Path
@@ -20,10 +25,32 @@ def usd(row: dict) -> float | None:
     return (fresh * price[0] + row["cached_tokens"] * price[1] + row["output_tokens"] * price[2]) / 1_000_000
 
 
+NUMBERS = (
+    "repeat", "seconds", "model_calls", "tool_calls", "tool_errors", "input_tokens", "cached_tokens", "output_tokens",
+    "reasoning_tokens", "asked", "auto_answered",
+)  # fmt: skip
+COLUMNS = ("suite", "task", "way", "success", *NUMBERS, "model", "system", "hermes", "jarvis")
+
+
 def load(paths: list[Path]) -> list[dict]:
-    return [
-        json.loads(line) for path in paths for line in path.read_text("utf-8").splitlines() if line.strip()
-    ]
+    rows = []
+    for path in paths:
+        if path.suffix == ".csv":
+            with path.open(encoding="utf-8", newline="") as file:
+                for row in csv.DictReader(file):
+                    numbers = {name: float(row[name]) for name in NUMBERS}
+                    rows.append(row | numbers | {"success": row["success"] == "True"})
+        else:
+            lines = path.read_text("utf-8").splitlines()
+            rows += [row | {"asked": len(row["asked"])} for row in map(json.loads, filter(None, lines))]
+    return rows
+
+
+def write_numbers(rows: list[dict], path: Path) -> None:
+    with path.open("w", encoding="utf-8", newline="") as file:
+        out = csv.DictWriter(file, COLUMNS, extrasaction="ignore", restval="", lineterminator="\n")
+        out.writeheader()
+        out.writerows(rows)
 
 
 def group(rows: list[dict]) -> dict:
@@ -41,9 +68,7 @@ def group(rows: list[dict]) -> dict:
         "seconds": middle("seconds"),
         "slowest": max(row["seconds"] for row in rows),
         "usd": None if None in costs else median(costs),
-        "questions": sum(
-            row["asked"] if isinstance(row["asked"], int) else len(row["asked"]) for row in rows
-        ),
+        "questions": int(sum(row["asked"] for row in rows)),
     }
 
 
@@ -64,13 +89,17 @@ def table(rows: list[dict]) -> str:
             lines.append(
                 f"| {task} | {way} | {g['success']}/{g['runs']} | {g['model_calls']:g} | {g['input_tokens']:,.0f} "
                 f"| {g['cached_tokens']:,.0f} | {g['output_tokens']:,.0f} | {g['seconds']:.1f} ({g['slowest']:.1f}) "
-                f"| {g['tool_errors']} | {g['questions']} | {cost} |"
+                f"| {g['tool_errors']:g} | {g['questions']} | {cost} |"
             )
     return "\n".join(lines)
 
 
 def main() -> None:
-    rows = load([Path(name) for name in sys.argv[1:]])
+    names = sys.argv[1:]
+    if names[:1] == ["--csv"]:
+        write_numbers(load([Path(name) for name in names[2:]]), Path(names[1]))
+        return
+    rows = load([Path(name) for name in names])
     for suite in dict.fromkeys(row["suite"] for row in rows):
         some = [row for row in rows if row["suite"] == suite]
         about = sorted({f"{row['model']}, {row['system']}, Hermes {row['hermes']}" for row in some})

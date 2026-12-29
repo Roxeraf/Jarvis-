@@ -118,6 +118,7 @@ export function systemView(signOut) {
   return el("div", { class: "page" }, el("h1", {}, "System"),
     el("section", { class: "section" }, el("h2", { id: "look" }, "Appearance"), el("div", { class: "switch", role: "radiogroup", "aria-labelledby": "look" }, [["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]].map(([name, text]) =>
       el("button", { role: "radio", "aria-checked": String(theme === name), "data-key": name, onclick: choose(name) }, text)))),
+    el("section", { class: "section" }, el("h2", {}, "Memory"), el("div", { class: "list" }, el("a", { class: "row", href: "#/memory" }, el("span", { class: "row-title" }, "What JARVIS knows and has planned"), icon("go")))),
     !s ? el("p", { class: "meta" }, "Checking connections") : [
       el("section", { class: "section" }, el("h2", {}, "Hermes"), el("div", { class: "list" }, Object.entries(s.hermes).map(([name, h]) => row(h.connected && !h.kanban_error, label(name),
         !h.connected ? h.error : `Version ${h.version}${h.version === s.hermes_expected ? "" : `, tested with ${s.hermes_expected}`}${h.kanban_error ? `. Task board: ${h.kanban_error}` : ""}`)))),

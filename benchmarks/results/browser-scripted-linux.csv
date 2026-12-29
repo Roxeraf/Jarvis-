@@ -1,0 +1,7 @@
+suite,task,way,success,repeat,seconds,model_calls,tool_calls,tool_errors,input_tokens,cached_tokens,output_tokens,reasoning_tokens,asked,auto_answered,model,system,hermes,jarvis
+browser,shop-basket,today,True,0,17.21,16,15,0,228173,210176,1165,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,
+browser,shop-find,today,True,0,5.13,6,5,0,72515,59136,378,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,
+browser,shop-basket,compact,True,0,5.13,3,2,0,35479,23040,470,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,
+browser,shop-order,compact,True,0,3.49,3,2,0,35240,23040,283,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,
+browser,shop-find,compact,True,0,3.49,3,2,0,35083,22912,220,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,
+browser,shop-order,today,True,0,6.97,9,8,0,116615,101184,609,0,0,0,scripted,Linux x86_64,1.1.2 d8778557d3,

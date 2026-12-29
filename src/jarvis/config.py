@@ -97,6 +97,15 @@ class VoiceConfig:
 
 
 @dataclass(frozen=True)
+class FollowUpRules:
+    """How often JARVIS may speak first. A single reminder comes at its time, whatever these rules say."""
+
+    quiet: tuple[int, int] | None = (22 * 60, 7 * 60)  # minutes of the day
+    per_day: int = 6  # repeated follow-ups in 24 hours, for each context
+    active: int = 20
+
+
+@dataclass(frozen=True)
 class Config:
     home: Path
     host: str
@@ -111,6 +120,7 @@ class Config:
     codex: WorkerConfig
     hermes_worker: WorkerConfig
     voice: VoiceConfig
+    follow_ups: FollowUpRules = FollowUpRules()
     enable_simulated: bool = False
     max_parallel_jobs: int = 2
     max_attempts: int = 2
@@ -221,6 +231,19 @@ def _check_separation(home: Path, contexts: dict[str, Context], projects: dict[s
                     raise ConfigError(
                         f"Project {project.slug}: read may not include {path}, because of {taboo}"
                     )
+
+
+def _follow_ups(raw: dict) -> FollowUpRules:
+    hours = raw.get("quiet", "22:00-07:00")
+    times = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", str(hours))
+    if hours and not times:
+        raise ConfigError('follow_ups.quiet must look like "22:00-07:00", or be empty')
+    a, b, c, d = map(int, times.groups()) if times else (0, 0, 0, 0)
+    return FollowUpRules(
+        quiet=(a * 60 + b, c * 60 + d) if times else None,
+        per_day=int(raw.get("per_day", FollowUpRules.per_day)),
+        active=int(raw.get("active", FollowUpRules.active)),
+    )
 
 
 def read_secrets(home: Path) -> dict[str, str]:
@@ -348,6 +371,7 @@ def load(home: Path | None = None) -> Config:
             voice_id=voice.get("voice_id", ""),
             url=voice.get("url", VoiceConfig.url),
         ),
+        follow_ups=_follow_ups(raw.get("follow_ups", {})),
         enable_simulated=bool(raw.get("workers", {}).get("simulated", {}).get("enabled", False)),
         max_parallel_jobs=int(jobs.get("max_parallel", 2)),
         max_attempts=int(jobs.get("max_attempts", 2)),

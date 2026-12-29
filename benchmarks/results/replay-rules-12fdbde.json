@@ -1,0 +1,206 @@
+{
+ "by": "rules",
+ "jarvis": "12fdbde",
+ "cases": 134,
+ "right": 98,
+ "kinds": {
+  "confirm": [
+   44,
+   60
+  ],
+  "target": [
+   13,
+   30
+  ],
+  "outcome": [
+   17,
+   20
+  ],
+  "route": [
+   24,
+   24
+  ]
+ },
+ "wrong": [
+  {
+   "id": "confirm-09",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-18",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-22",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-25",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-30",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-39",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-40",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-41",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-42",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-44",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-45",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-50",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-51",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-55",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-58",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-60",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "target-01",
+   "label": "Reply",
+   "pick": "none"
+  },
+  {
+   "id": "target-02",
+   "label": "Weiterleiten",
+   "pick": "none"
+  },
+  {
+   "id": "target-04",
+   "label": "Edit menu",
+   "pick": "none"
+  },
+  {
+   "id": "target-06",
+   "label": "1",
+   "pick": "none"
+  },
+  {
+   "id": "target-07",
+   "label": "Sort by: Relevance",
+   "pick": "none"
+  },
+  {
+   "id": "target-08",
+   "label": "Category: All",
+   "pick": "none"
+  },
+  {
+   "id": "target-09",
+   "label": "Cart (3)",
+   "pick": "none"
+  },
+  {
+   "id": "target-11",
+   "label": "Reject all",
+   "pick": "none"
+  },
+  {
+   "id": "target-12",
+   "label": ">",
+   "pick": "none"
+  },
+  {
+   "id": "target-16",
+   "label": "Search",
+   "pick": "none"
+  },
+  {
+   "id": "target-19",
+   "label": "Shuffle",
+   "pick": "none"
+  },
+  {
+   "id": "target-20",
+   "label": "Edit",
+   "pick": "none"
+  },
+  {
+   "id": "target-21",
+   "label": "Light",
+   "pick": "none"
+  },
+  {
+   "id": "target-26",
+   "label": "Drucken",
+   "pick": "none"
+  },
+  {
+   "id": "target-27",
+   "label": "CC",
+   "pick": "none"
+  },
+  {
+   "id": "target-29",
+   "label": "AutoSum",
+   "pick": "none"
+  },
+  {
+   "id": "target-30",
+   "label": "Filter",
+   "pick": "none"
+  },
+  {
+   "id": "outcome-10",
+   "label": "done",
+   "pick": "go on"
+  },
+  {
+   "id": "outcome-14",
+   "label": "done",
+   "pick": "go on"
+  },
+  {
+   "id": "outcome-17",
+   "label": "done",
+   "pick": "go on"
+  }
+ ]
+}

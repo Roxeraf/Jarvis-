@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -69,6 +70,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if log := os.environ.get("JARVIS_MODEL_LOG"):  # tests read here what a model really gets to see
+            with open(log, "a", encoding="utf-8") as file:
+                file.write(json.dumps(body) + "\n")
         message = {"role": "assistant", **think(body)}
         finish = "tool_calls" if message.get("tool_calls") else "stop"
         usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}

@@ -101,7 +101,7 @@ def run(**changes) -> dict:
     row = {
         "suite": "browser", "task": "a", "way": "today", "success": True, "model": "gpt-6.2-sol", "model_calls": 4,
         "tool_errors": 0, "input_tokens": 1_000_000, "cached_tokens": 900_000, "output_tokens": 10_000, "seconds": 5.0,
-        "asked": [], "system": "x", "hermes": "y",
+        "asked": 0, "system": "x", "hermes": "y",
     }  # fmt: skip
     return row | changes
 
@@ -111,9 +111,25 @@ def test_failed_runs_stay_in_the_numbers():
     assert (numbers["runs"], numbers["success"], numbers["tool_errors"]) == (3, 2, 2)
     assert (numbers["seconds"], numbers["slowest"]) == (6.0, 99.0)
     assert numbers["usd"] == pytest.approx(0.1 * 2 + 0.9 * 0.1 + 0.01 * 10)
-    assert report.group([run(asked=2), run(asked=[{}])])["questions"] == 3
+    assert report.group([run(asked=2), run(asked=1)])["questions"] == 3
     assert report.usd(run(model="unknown")) is None  # no guess
     assert "| a | today | 3/3 |" in report.table([run()] * 3)
+
+
+def test_only_numbers_are_published(tmp_path):
+    full, short = tmp_path / "full.jsonl", tmp_path / "short.csv"
+    row = run(
+        repeat=0,
+        tool_calls=3,
+        reasoning_tokens=0,
+        auto_answered=5,
+        jarvis="z",
+        asked=[{"question": "secret"}],
+    )
+    full.write_text(json.dumps(row | {"reply": "secret", "steps": ["secret"]}))
+    report.write_numbers(report.load([full]), short)
+    assert "secret" not in short.read_text()
+    assert report.table(report.load([short])) == report.table(report.load([full]))
 
 
 @pytest.fixture

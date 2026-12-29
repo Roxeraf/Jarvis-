@@ -1,0 +1,22 @@
+# A profile for JARVIS, with an invented person. Copy it to a private place outside of this repository, write
+# your own, and load it with `jarvis memory load --context private my-profile.toml`. Loading it again adds only
+# what is new. Correct or delete entries with `jarvis memory`, not here.
+
+# Known in every conversation, so keep it to what almost always matters. About 1,300 characters at most.
+always = [
+  "Name: Ada. Default language: German.",
+  "Wants clear recommendations with the main trade-off, and honest doubts.",
+]
+
+# Recalled only when a message has to do with it. One short sentence each, with the words that you would use when it
+# matters. `keywords` help when at least two of them fit, for example in another language.
+[[facts]]
+text = "Ada is learning Italian and wants to practise by talking."
+about = ["Ada"]
+keywords = ["Italienisch", "Italian", "Sprache", "lernen"]
+
+[[facts]]
+text = "Ada's bakery project aims for its first ten paying customers."
+about = ["Ada", "bakery"]
+keywords = ["Ziel", "Kunden", "customers", "goal"]
+category = "project"

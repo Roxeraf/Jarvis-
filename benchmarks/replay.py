@@ -63,7 +63,7 @@ QUESTIONS = {
 
 
 def states() -> list[dict]:
-    return [json.loads(line) for line in (HERE / "states.jsonl").read_text("utf-8").splitlines()]
+    return json.loads((HERE / "states.json").read_text("utf-8"))
 
 
 def question(case: dict) -> tuple[str, dict[str, str]]:

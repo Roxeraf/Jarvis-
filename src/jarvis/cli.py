@@ -22,6 +22,9 @@ import httpx
 
 from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
+from .followups import SCRIPT
+from .hermes import HermesError
+from .memory import Memory, MemoryRefused, read_profile
 from .sandbox import check
 
 PORTS = 8652
@@ -35,6 +38,20 @@ HERMES_SETTINGS = {
     "approvals.mode": "manual",
     "tools.tool_search.enabled": "off",
     "fallback_providers": "[]",  # another account could cost money, so Hermes never changes to one by itself
+    # Hermes would let a model guess about the person every ten messages, with a copy of the whole conversation.
+    # JARVIS remembers what the person says, while they say it (see memory.py in the plugin).
+    "memory.nudge_interval": "0",
+    "skills.creation_nudge_interval": "0",
+    "auxiliary.title_generation.model_upgrade_enabled": "false",  # saves a request for each conversation
+}
+# The fact store: a memory provider from the catalog of Hermes, on this machine only and without network use.
+# The commit is the one that was read and tested. A newer one needs both again.
+MEMORY_COMMIT = "377f9e6b231b430c784c23694072a7f22b60b0af"
+MEMORY_SETTINGS = {
+    "plugins.hermes-memory-store.compact_tools": "true",
+    "plugins.hermes-memory-store.recall_indicator": "false",
+    "plugins.hermes-memory-store.prefetch_max_tokens": "300",
+    "memory.provider": "holographic",
 }
 
 
@@ -209,6 +226,17 @@ def _install_shell(hermes_home: Path) -> str | None:
     return None
 
 
+def _install_memory(config: Config, name: str) -> bool:
+    note = config.contexts[name].hermes_home / "plugins" / "holographic" / ".hermes-catalog.json"
+    try:
+        if json.loads(note.read_text("utf-8"))["sha"] == MEMORY_COMMIT:
+            return True
+    except (OSError, ValueError, KeyError):
+        pass
+    command = ("plugins", "install", "holographic", "--ref", MEMORY_COMMIT)
+    return not _hermes(config, name, *command, "--force", "--enable", "--yes-deps", check=False).returncode
+
+
 def cmd_hermes_setup(args: argparse.Namespace) -> None:
     """Prepare one separate Hermes home per context through the documented Hermes commands."""
     config = load()
@@ -260,15 +288,19 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             soul.write_text(ours, "utf-8")
         elif soul.read_text("utf-8") != ours:
             print(f"  Kept your {soul}. Use --force to replace it with the JARVIS identity.")
-        for item in ("jarvis", "jarvis-box"):
+        parts = {
+            "jarvis": ("memory.py",),
+            "jarvis-box": ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"),
+        }
+        for item, modules in parts.items():
             plugin = context.hermes_home / "plugins" / item
             plugin.mkdir(parents=True, exist_ok=True)
-            for file in ("plugin.yaml", "__init__.py"):
+            for file in ("plugin.yaml", *modules, "__init__.py"):
                 shutil.copyfile(_assets() / "plugin" / item / file, plugin / file)
             _hermes(config, name, "plugins", "enable", item)
+        (context.hermes_home / "scripts").mkdir(exist_ok=True)
+        shutil.copyfile(_assets() / "scripts" / SCRIPT, context.hermes_home / "scripts" / SCRIPT)
         shutil.copyfile(Path(sandbox.__file__), plugin / "sandbox.py")
-        for file in ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"):
-            shutil.copyfile(_assets() / "plugin" / "jarvis-box" / file, plugin / file)
         # The shell, file and code tools of Hermes run in the sandbox of the jarvis-box plugin. Without that
         # plugin the backend does not exist, and Hermes refuses the tools instead of using this machine.
         settings = dict(HERMES_SETTINGS)
@@ -279,6 +311,10 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             )
         # Otherwise Hermes refuses the screen of this machine, because its terminal runs in a sandbox.
         settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
+        if _install_memory(config, name):
+            settings |= MEMORY_SETTINGS
+        else:
+            print("  The fact store is missing, so JARVIS only has short notes. Run this again later.")
         # Bounded Mode belongs to the start of the driver. It can only take rights away, and questions stay.
         manifest = context.computer_use_manifest
         settings["computer_use.permission_mode"] = "bounded" if manifest else "standard"
@@ -383,6 +419,47 @@ def cmd_client_add(args: argparse.Namespace) -> None:
         {"token_sha256": hash_token(token), "contexts": contexts},
     )
     print(f"Token for {args.name} ({', '.join(contexts)}), shown only once:\n\n  {token}\n")
+
+
+def cmd_memory(args: argparse.Namespace) -> None:
+    """See and change what Hermes stores about the person in one context."""
+    config = load()
+    context = args.context or next(iter(config.contexts))
+    if context not in config.contexts:
+        raise ConfigError(f"Unknown context. Choose one of: {', '.join(config.contexts)}")
+    request = {"do": args.action}
+    if args.action == "load":
+        request |= read_profile(Path(args.file).expanduser())
+    if args.action in ("edit", "delete"):
+        request["id"] = args.id
+    if args.action == "edit":
+        request["text"] = args.text
+    try:
+        answer = asyncio.run(Memory(config).ask(context, **request))
+    except (HermesError, MemoryRefused) as exc:
+        raise ConfigError(str(exc)) from exc
+    if args.action == "load":
+        added = answer["added"]
+        print(
+            f"Added {added['profile']} entries that are always known and {added['facts']} facts to {context}."
+        )
+        return
+    if args.action != "list":
+        print("Done.")
+        return
+    titles = {
+        "profile": "Always known",
+        "note": "Notes of JARVIS",
+        "fact": "Facts, recalled when they matter",
+    }
+    for kind, title in titles.items():
+        rows = [entry for entry in answer["entries"] if entry["kind"] == kind]
+        print(f"{title} ({len(rows)})")
+        for row in rows:
+            origin = f"  [{row['source']}, {row['recorded_at']}]" if row["source"] else ""
+            print(f"  {row['id']}  {row['text']}{origin}")
+    if answer["more"]:
+        print("There are more facts than this list can show.")
 
 
 async def _doctor(config: Config) -> bool:
@@ -534,6 +611,25 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument("name")
     add.add_argument("--context", action="append")
     add.set_defaults(run=cmd_client_add)
+
+    memory = commands.add_parser(
+        "memory", help="see, correct or delete what JARVIS remembers"
+    ).add_subparsers(dest="action", required=True, metavar="action")
+    for action, about in (
+        ("list", "show every entry with its ID"),
+        ("edit", "correct one entry"),
+        ("delete", "delete one entry"),
+        ("load", "take over a profile that you wrote"),
+    ):
+        item = memory.add_parser(action, help=about)
+        item.add_argument("--context", help="default: the first one in config.toml")
+        if action in ("edit", "delete"):
+            item.add_argument("id")
+        if action == "edit":
+            item.add_argument("text")
+        if action == "load":
+            item.add_argument("file", help="a TOML file, see integrations/hermes/profile.example.toml")
+        item.set_defaults(run=cmd_memory)
 
     commands.add_parser("doctor", help="check every connection").set_defaults(run=cmd_doctor)
     commands.add_parser("serve", help="start only the JARVIS gateway").set_defaults(run=cmd_serve)

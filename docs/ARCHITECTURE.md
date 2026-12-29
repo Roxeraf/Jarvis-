@@ -19,10 +19,12 @@ Hermes is the only agent. The gateway decides nothing about content. It stores, 
 | `sandbox.py` | Operating system isolation for workers, tests, git and Hermes' own shell |
 | `workers/` | Hermes, Claude Code, Codex, simulated |
 | `tasks.py` | Hermes' own work in the background |
+| `memory.py`, `personal_api.py` | The person's access to what Hermes remembers |
+| `followups.py` | Reminders and follow-ups, with the scheduler of Hermes as the clock |
 | `voice/` | `VoiceProvider`, simulated, Fish; the rules of a call |
 | `api.py` | HTTP, events, WebSocket, sign-in |
 | `web/` | The web client, plain JavaScript modules without a build step |
-| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with six tools, and the terminal backend `jarvis-box` |
+| `integrations/hermes/` | `SOUL.md` and the Hermes plugin with seven tools and the rules for memory (`memory.py`), and the terminal backend `jarvis-box` |
 
 ## Messages
 
@@ -65,6 +67,53 @@ Coding jobs and tasks are rows of the same table with the same states, events, c
 reports. A runner (`workers/base.py`) adds another kind of work. If a runner is not `repeatable`, an interrupted job
 ends as `needs_attention` instead of starting again. Before a Hermes run is started again, the earlier one is stopped.
 
+## Identity and memory
+
+`SOUL.md` is the identity. Hermes puts it in front of every session, so it does not depend on the model, the device or
+the kind of work. The gateway adds only what belongs to a turn: the context, the project, and short sentences for a call.
+
+Hermes stores everything that is remembered, in the home of one context:
+
+| What | Where | When a model sees it |
+| --- | --- | --- |
+| The core of the profile | `USER.md` | Always, 1,375 characters at most |
+| Notes of JARVIS | `MEMORY.md` | Always, 2,200 characters at most |
+| Preferences, people, project decisions | The fact store of Hermes' memory provider `holographic` | Only facts that fit the message, about 300 tokens at most |
+| Earlier conversations | Hermes' session search | When JARVIS searches |
+| Ways of working | Hermes' skills | Their names always, the content when needed |
+| Commitments | Hermes' scheduler | When they come due |
+
+A fact has an origin (`said`, `confirmed`, `inferred`), a trust score and a history. The rules that JARVIS adds:
+
+- Memory and skills change only while Hermes answers a live message of the person. The plugin asks the gateway, and the
+  gateway looks at its own records. Background tasks, job reports and follow-ups can read but not write. If the
+  gateway does not answer, nothing is written.
+- A fact without a named origin is stored as `inferred`. The automatic reviews of Hermes, in which a model guesses
+  about the person every ten messages, are off. That also saves their tokens.
+- Coding jobs read foreign code, and their result may be published. So the plugin takes the profile and recalled facts out of each
+  request of such a job. If it cannot, the request is not sent.
+- `session_search` cannot open the conversations of another Hermes profile.
+- A remembered sentence is never a permission. Approvals do not look at memory.
+
+The person's changes go through the command `hermes jarvis-memory` of the plugin, with Hermes' own store and its lock. Each
+entry has an ID that names its version, so an old list cannot overwrite something newer (409). The text goes through
+standard input. The token of the Hermes plugin has no access to these routes.
+
+Limits: the gateway knows that the person wrote, not that they meant a fact. While JARVIS answers, a website that it reads could still
+talk the model into storing something wrong. The page "Memory" shows it with its origin. Deleting an entry does not delete old
+conversations, and Hermes' search still finds them. Copies in backups of your computer stay, too.
+
+## Follow-ups
+
+`jarvis_follow_up` plans one with `hermes cron create`. The job runs an empty script, so waiting costs no model call. The
+gateway looks at the scheduler every 20 seconds. When a job ran, the gateway puts a message of the kind `follow_up` into the
+conversation where it was agreed, once per run. JARVIS answers it with its usual tools and approvals. An answer of
+only `[SILENT]` means that there was nothing to tell. It is not shown and not spoken.
+
+- Planned only while the person is being answered. A follow-up cannot plan another one, start jobs or change memory.
+- What repeats needs an end (60 times at most), comes once an hour at most, waits during quiet hours, and has a daily limit.
+  After a pause only the latest run counts.
+
 ## Approvals
 
 Each question becomes a decision card. The gateway writes the card from facts that it holds itself: the exact action, the
@@ -100,7 +149,7 @@ subscription, unless an API key was passed on purpose. Hermes gets no fallback p
 
 - Private and business use separate Hermes processes, homes and keys. A client token lists its contexts, and
   everything outside them looks as if it does not exist.
-- Hermes gets the tools `jarvis`, `web`, `file`, `terminal`, `memory`, `session_search`, `skills` and `todo`. Its
+- Hermes gets the tools `jarvis`, `web`, `file`, `terminal`, `memory`, those of the fact store, `session_search`, `skills` and `todo`. Its
   file and terminal tools run in the sandbox described below.
 - The token of the Hermes plugin can start a job only while Hermes answers a live message, and can never approve.
 - Claude Code runs with file tools only, limited to the clone.
@@ -200,6 +249,9 @@ Send `Authorization: Bearer <token>`. All paths start with `/api/v1`. The gatewa
 | `GET /approvals`, `GET /approvals/history` | Decision cards that wait, and the decided ones |
 | `POST /approvals/{id}` | `{approve, digest, minutes}`. `digest` from the card is needed to approve, `minutes` only as the card offers it |
 | `GET /permissions`, `POST /permissions/{id}/end` | What is allowed for a time right now, and the end of it |
+| `GET /memory?context=…` | Everything that is remembered, with IDs, origins and limits |
+| `PATCH, DELETE /memory/{id}` | `{context, text}`, or `?context=…`. 409 if the entry changed meanwhile |
+| `GET /follow-ups?context=…`, `DELETE /follow-ups/{id}?context=…` | What is planned |
 | `GET /events?after=<id>` | Server-sent events with replay |
 | `WS /voice?conversation_id=…` | Binary PCM16 at 24 kHz, JSON events |
 
