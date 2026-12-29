@@ -362,6 +362,18 @@ def test_what_a_step_means_comes_from_hermes_itself(tmp_path, monkeypatch):
         ("key 'delete'", "Photos", "", True),
         ("key 'space'", "Mail", "New letter", True),
         ("something new", "Safari", "Start", True),
+        # A button whose name is not known as harmless, in words that nobody thought of.
+        ("click Launch the rocket (AXButton)", "Safari", "Start", True),
+        ("click Backup now (AXButton)", "Safari", "Start", True),
+        ("click Valider (AXMenuItem)", "Safari", "Compte", True),
+        ("click named control 'Deploy' in window 3", "Safari", "Hosting", True),
+        ("click named control 'Search' in window 3", "Safari", "Start", False),
+        ("click Close (AXButton)", "Safari", "Start", False),
+        ("click Close my account (AXButton)", "Safari", "Account", True),
+        ("click Don\u2019t Save (AXButton)", "Pages", "Letter", True),
+        ("click 9,99 \u20ac (AXButton)", "Music", "Store", True),
+        ("click Weiter (AXButton)", "Safari", "Warenkorb", True),
+        ("click Logs (AXLink)", "Safari", "Dashboard", False),
     ],
 )
 def test_only_serious_steps_on_the_screen_need_a_question(step, app, window, asks):

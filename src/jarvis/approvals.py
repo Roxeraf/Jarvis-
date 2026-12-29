@@ -47,16 +47,19 @@ LEVELS = {
 }
 _MONEY = re.compile(
     r"\b(buy|order|place order|pay|purchase|checkout|subscribe|donate|transfer|book(?!mark)|kauf|jetzt kauf|bestell"
-    r"|bezahl|zahl|kasse|abonnier|spenden|überweis|buchen)",
+    r"|bezahl|zahl|kasse|abonnier|spenden|überweis|buchen"
+    r"|acheter|payer|comprar|pagar|(?:eur|usd|gbp|chf)\b)|[€$£]\s?\d|\d\s?[€$£]",
     re.I,
 )
 _LOSS = re.compile(
     r"\b(delete|remove|erase|trash|discard|empty|uninstall|replace|overwrite|reset|restore|lösch|entfern|papierkorb"
-    r"|verwerf|leeren|deinstallier|ersetz|überschreib|zurücksetz|wiederherstell|kündig|storn|backspace)",
+    r"|verwerf|leeren|deinstallier|ersetz|überschreib|zurücksetz|wiederherstell|kündig|storn|backspace"
+    r"|entleer|supprimer|eliminar|borrar|close .*\baccount|konto schließen|don['’]?t save|nicht (?:sichern|speichern))",
     re.I,
 )
 _SENDING = re.compile(
-    r"\b(send|submit|post(?!eingang)|publish|share|call|senden|absenden|abschicken|schicken|posten|veröffentlich|teilen|anruf)",
+    r"\b(send|submit|post(?!eingang)|publish|share|call|senden|absenden|abschicken|schicken|posten|veröffentlich|teilen|anruf"
+    r"|merge|deploy|invite|einlad|comment|kommentier|join|beitreten|envoyer|enviar)",
     re.I,
 )
 
@@ -482,8 +485,8 @@ class Approvals:
             "consequences": effects,
             "cost": "Each picture uses tokens of the model account of Hermes.",
             "once": "Only this step. The next one asks again.",
-            "timed": "Only in this conversation. It still asks before steps that it recognizes as sending, paying, "
-            "deleting or publishing.",
+            "timed": "Only in this conversation. It still asks before it sends, pays, deletes or publishes, and before "
+            "buttons that it does not know as harmless.",
         }
 
     def _screen_step(self, row: dict, facts: dict) -> dict:

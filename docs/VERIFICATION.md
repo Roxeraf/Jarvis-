@@ -32,7 +32,7 @@ Four words are used strictly:
 | The browser and its Python see no keys, no gateway, no home network | **Hostile program** through the same test, and rules | the same, `test_browser.py` |
 | Hermes sees and uses the screen only after the person agreed | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_the_person_agrees_before_programs_are_used` |
 | Bounded Mode keeps a program closed that the person allowed | The same. A window of a listed program is seen, one of another program is refused | `test_bounded_mode_holds_below_an_approval` |
-| Serious steps are asked, harmless ones are not | Rules with examples in English and German, not a proof | `test_browser.py`, `test_chat.py` |
+| Serious steps are asked, harmless ones are not, and a button with an unknown name is asked | Rules with examples in English and German, not a proof | `test_browser.py`, `test_chat.py` |
 | Hermes reads a website in its browser and saves a screenshot | **Real model**, Mac | By hand: the version on python.org was right, 1 minute |
 | Hermes sees the windows and types after approval on macOS | **Real model**, Mac | By hand. It could not start Safari, which led to `open_on_screen` |
 | Data leaves the browser only after the person agreed | **Hostile requests** against the real proxy, local website; the question with real Hermes, scripted model | `test_browser.py`, the live browser test |
@@ -114,7 +114,7 @@ was taken back there. With the fix, Wikipedia, python.org and a news page loaded
 in 1 to 2 seconds each, an expired certificate was refused, and a form was held back (scripted model). `JARVIS_TEST_INTERNET=1` adds a live test for it, which needs the internet.
 
 The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live tests with real Hermes and a scripted model
-passed, among them the two for the screen (one was skipped, because it needs the open internet), and 206 other tests
+passed, among them the two for the screen (one was skipped, because it needs the open internet), and 217 other tests
 passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
 
 ## Not verified

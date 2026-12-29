@@ -150,7 +150,7 @@ Docker socket.
   context, and never available to background tasks and coding jobs. You agree for one step, or for 30 minutes in this conversation. Hermes still asks
   the gateway before each input, and no second model may answer (`approvals.mode: manual`). During the 30 minutes the
   gateway answers for harmless steps by itself and writes them into the event log. It passes on to you what sends, buys, pays, deletes or
-  publishes, clicks that nobody can name, and every step in programs for passwords, settings, commands and money, and on
+  publishes, buttons and menu entries whose names are not on a list of harmless ones, clicks that nobody can name, and every step in programs for passwords, settings, commands and money, and on
   the page of JARVIS itself (`screen_rules.py`). To name a button, the plugin reads what Hermes knows about the window
   at that moment. Hermes has no interface for this. If the names are missing, you are asked.
 - Hermes' own tool cannot start a program that is not running. `open_on_screen` of the plugin does that on macOS with
@@ -163,7 +163,7 @@ Docker socket.
 Limits of the browser: Chromium runs without its own inner sandbox, because the box takes its place, so a website that breaks
 Chromium could read the files of that one conversation. An address can carry data, too, and the proxy does not hold back a page that Hermes opens.
 Limits of computer use: the gateway knows a step only by the name of the button, the program and the window. A misleading
-name, a picture without text, or the Return key in a web form can do something serious without a question. So a website
+name, a link, a picture without text, or the Return key in a web form can do something serious without a question. So a website
 that tricks Hermes could act in your browser with your sign-ins during the 30 minutes that you allowed. Pictures of your
 screen go to the provider of the chosen model.
 
