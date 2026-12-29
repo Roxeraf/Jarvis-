@@ -8,8 +8,11 @@ older (0.19.0), so install Hermes from the commit.
 
 | Need | Hermes feature | Used by JARVIS |
 | --- | --- | --- |
-| Identity | `SOUL.md` | One JARVIS identity per context |
-| Long-term memory | `memory` tool, `MEMORY.md`, `USER.md` | Yes |
+| Identity | `SOUL.md`, in every session and for every model | One JARVIS identity |
+| Profile | `USER.md`, always known | Yes, for the short core |
+| Facts that are recalled when they matter | One external memory provider. `holographic` from Hermes' catalog: a local SQLite store with origin, trust, history, correction and deletion | Yes, at the commit that was read and tested (`MEMORY_COMMIT` in `cli.py`). MIT licence, by a community author. It needs no account and no network |
+| Notes | `memory` tool, `MEMORY.md` | Yes |
+| Learning by itself | Memory and skill reviews every ten messages | Off. They store guesses of a model, and each costs a copy of the conversation |
 | Sessions | Persistent sessions and session search | One session per conversation |
 | Skills | Skills and the curator | Yes. Hermes can turn a validated workflow into a skill |
 | Requests | Runs API: idempotency key, status, events, stop, steer | Every message is one run |
@@ -24,7 +27,7 @@ older (0.19.0), so install Hermes from the commit.
 | Work board | Kanban | Every job has a card |
 | Models | Provider configuration, OpenRouter and others | Chosen per context with `hermes model` |
 | Separation | One `HERMES_HOME` per installation | Private and business run as separate processes |
-| Schedules | Cron and Jobs API | Available in Hermes, not yet in the client |
+| Schedules | Cron and Jobs API | Yes, as the clock for reminders and follow-ups. The run itself uses no model |
 | Subagents | `delegate_task` | Not used for coding, because they do not survive a restart |
 
 ## Needs an adapter, built here
@@ -39,6 +42,12 @@ older (0.19.0), so install Hermes from the commit.
 | Reopen a client without a gap | Run events are not a lasting log | Event log with replay |
 | Phone-like conversation | `realtime_voice` is false in the API | `VoiceProvider`, simulated and Fish Duplex |
 
+| Memory that only the person can change | Hermes lets every session write | Hook before each tool call, and a question to the gateway |
+| No personal memory in coding jobs | Hermes shows it to every session of a home | The plugin removes it from the request |
+| See, correct and delete memory in an app | Hermes has this in its own terminal and desktop views, but not in the API server | One plugin command, used by `jarvis memory` and the page "Memory" |
+| A reminder in the right conversation | The API server cannot receive the result of a scheduled job | `followups.py` reads the Jobs API and writes into the conversation |
+| Limits for speaking first | Not in the scheduler | Quiet hours, a daily limit and an end, kept by the gateway |
+
 ## Not supported yet
 
 | Need | State |
@@ -47,12 +56,13 @@ older (0.19.0), so install Hermes from the commit.
 | CarPlay | Planned. Needs an entitlement from Apple and a voice-first design of its own. |
 | Workers on other computers | Planned. Projects have a `node` field that only accepts `local`. |
 | MCP servers | Hermes has them. Off, because each server brings its own rights. To be allowed one by one per context. |
-| Native automations (cron) | Hermes has them. Off, until a scheduled task has the same status, limits and approvals as a job. |
+| Native automations with a model (cron) | Hermes has them. Off, because such a run has no conversation and no approvals of JARVIS. Follow-ups cover reminders and checks. |
+| Push notifications | A follow-up waits in its conversation until the client is open. |
 | `execute_code` | Hermes has it. Off, because its scripts start in a temporary folder and lose files. `python3` in the terminal does the same work. |
 
 ## Why there is no fork
 
 All needs above are met through the Runs API, the plugin SDK, `SOUL.md`, documented configuration and the Kanban
 command line. To update Hermes, install the new version, change `HERMES_VERSION` and `HERMES_COMMIT` in
-`src/jarvis/__init__.py`, and run `tests/test_live_hermes.py`. The plugin SDK is still a beta (0.1.0), so that
+`src/jarvis/__init__.py`, and run `tests/test_live_hermes.py` and `tests/test_live_memory.py`. The plugin SDK is still a beta (0.1.0), so that
 test is the check that matters.

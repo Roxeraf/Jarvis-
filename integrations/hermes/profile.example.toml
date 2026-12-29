@@ -8,7 +8,8 @@ always = [
   "Wants clear recommendations with the main trade-off, and honest doubts.",
 ]
 
-# Recalled only when a message has to do with it. One short sentence each.
+# Recalled only when a message has to do with it. One short sentence each, with the words that you would use when it
+# matters. `keywords` help when at least two of them fit, for example in another language.
 [[facts]]
 text = "Ada is learning Italian and wants to practise by talking."
 about = ["Ada"]

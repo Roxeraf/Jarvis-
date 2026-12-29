@@ -54,6 +54,8 @@ def guard(event, answering: Callable[[list[str]], bool]) -> ToolBlock | None:
     if not writes(event.tool_name, args):
         return None
     sessions = [name for name in _sessions(event) if GATEWAY.match(name)]
+    if any(JOB.match(name) for name in sessions):
+        return ToolBlock("Memory is not available in a coding job")
     if sessions and not answering(sessions):
         return ToolBlock(
             "Memory can only change while you answer a message from the person. Tell them what you would"

@@ -30,7 +30,7 @@ uv run jarvis hermes setup
 settings. `secrets.toml` holds the keys and is readable only by you.
 
 `hermes setup` prepares one Hermes home for the private and one for the business context: identity, plugin, tool
-list, local API key and Kanban board. The first run installs Hermes dependencies and takes a few minutes. You
+list, fact store, local API key and Kanban board. The first run installs Hermes dependencies and takes a few minutes. You
 can run it again after an update.
 
 ## 3. A model for Hermes
@@ -44,7 +44,41 @@ uv run jarvis hermes private model
 The model provider bills you, so choose one account per context on purpose. Do not use an employer's
 credentials for the private context.
 
-## 4. Workers
+## 4. Your profile
+
+JARVIS gets to know you in conversations. To give it a start, copy
+[profile.example.toml](../integrations/hermes/profile.example.toml) to a private place **outside of this repository**, write
+your own, and load it:
+
+```sh
+uv run jarvis memory load --context private ~/my-profile.toml
+uv run jarvis memory list --context private
+```
+
+- `always` is in every conversation (Hermes' `USER.md`, 1,375 characters at most), so keep it short.
+- `facts` are recalled only when a message has to do with them.
+- Loading adds what is new and changes nothing else. Correct or delete entries on the page "Memory", with
+  `jarvis memory edit` and `jarvis memory delete`, or simply by telling JARVIS.
+- Each context has a memory of its own. Nothing moves from one to the other, unless you load it into both.
+
+What JARVIS recalls goes to the provider of the model that you chose, like the rest of the conversation.
+
+### Reminders and follow-ups
+
+Say "Remind me tomorrow at nine", or agree when JARVIS offers to check on something. The answer appears in the same
+conversation, and is spoken if a call is open there. There are no push notifications on the phone yet. You see and cancel
+what is planned on the page "Memory". These are the limits for what repeats:
+
+```toml
+[follow_ups]
+quiet = "22:00-07:00"            # it waits until the morning; "" switches this off
+per_day = 6                      # in 24 hours, for each context
+active = 20                      # how many may be planned at once
+```
+
+A single reminder comes at the time that you chose, also at night. If the computer was off, it comes when JARVIS runs again.
+
+## 5. Workers
 
 ```sh
 claude auth login    # Claude Code builds
@@ -65,7 +99,7 @@ max_jobs_per_day = 20            # optional, also for [workers.hermes]
 
 Hermes itself can also write code (`[workers.hermes]`, with an optional `model`). It uses the model of its context.
 
-## 5. Projects
+## 6. Projects
 
 Only this command, on this computer, gives JARVIS access to a repository. Neither Hermes nor a client can.
 
@@ -155,7 +189,7 @@ manifest does not name still cannot be seen or used. On macOS the manifest names
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.
 
-## 6. Run
+## 7. Run
 
 ```sh
 uv run jarvis up
