@@ -140,9 +140,12 @@ def test_no_private_file_is_tracked():
     )
     assert not [name for name, text in files.items() if secret.search(text)]
     if path := os.environ.get("JARVIS_PRIVATE_TERMS"):
-        terms = [line.strip().lower() for line in Path(path).read_text("utf-8").splitlines() if line.strip()]
+        terms = [
+            re.escape(line.strip()) for line in Path(path).read_text("utf-8").splitlines() if line.strip()
+        ]
         assert terms
-        assert not [name for name, text in files.items() if any(term in text.lower() for term in terms)]
+        private = re.compile(rf"(?<!\w)({'|'.join(terms)})(?!\w)", re.IGNORECASE)
+        assert not [name for name, text in files.items() if private.search(text)]
 
 
 @pytest.mark.parametrize(

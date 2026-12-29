@@ -140,7 +140,7 @@ passed, among them the two for the screen (one was skipped, because it needs the
 passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
 
 After identity, memory and follow-ups, on Linux only: 28 live tests with real Hermes and a
-scripted model passed (3 skipped: two for the screen and one that needs the open internet), and 256 other tests passed, 24 of them in a browser.
+scripted model passed (3 skipped: two for the screen and one that needs the open internet), and 256 other tests passed, 22 of them in a browser.
 
 ## Not verified
 
