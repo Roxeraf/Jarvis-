@@ -1,0 +1,4 @@
+name: jarvis-bench
+version: 0.3.0
+description: Limits computer_use to the test window while a benchmark runs. Never part of an installed JARVIS.
+author: JARVIS

@@ -48,7 +48,7 @@ markers = [
 
 [tool.ruff]
 line-length = 110
-src = ["src", "tests"]
+src = ["src", "tests", "benchmarks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "ASYNC", "S6"]
@@ -56,3 +56,4 @@ ignore = ["E501", "ASYNC110", "ASYNC240", "S603", "S607", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "ASYNC"]
+"benchmarks/*" = ["S"]

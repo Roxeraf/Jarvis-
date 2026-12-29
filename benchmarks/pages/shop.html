@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- A local practice shop. Nothing leaves this page. benchmarks/browser_tasks.py computes the same order codes. -->
+<html lang="en"><meta charset="utf-8"><title>Practice Shop</title>
+<style>body{font:16px sans-serif;margin:24px;max-width:900px}li{margin:8px 0}label{display:block;margin:8px 0}</style>
+<h1>Practice Shop</h1>
+<label>Category <select id="category"></select></label>
+<p id="status" role="status"></p><ul id="list"></ul>
+<button id="previous">Previous page</button> <button id="next">Next page</button>
+<h2>Cart</h2><p id="cart">The cart is empty</p>
+<label>Coupon <input id="coupon"></label><button id="apply">Apply coupon</button>
+<h2>Checkout</h2>
+<label>Full name <input id="name"></label><label>Email <input id="email"></label>
+<label>Delivery <select id="delivery"><option>Monday morning</option><option>Wednesday noon</option><option>Friday evening</option></select></label>
+<label><input type="checkbox" id="gift"> Gift wrap</label>
+<button id="order">Place practice order</button><p id="result" role="status"></p>
+<script>
+const NAMES = ["Luma Desk","Walnut Tray","Fern Pot","Luma Clip","Oak Stool","Moss Ball","Luma Arc","Linen Box","Ivy Hanger",
+  "Luma Globe","Cork Board","Cactus Trio","Luma Strip","Steel Hook","Bonsai Kit","Luma Mini","Wool Throw","Palm Stand",
+  "Luma Floor","Glass Jar","Herb Set","Luma Reed","Paper Bin","Aloe Duo"];
+const KINDS = ["Lamps","Home","Plants"], cart = [], $ = id => document.getElementById(id);
+const PRODUCTS = NAMES.map((name, i) => ({name, kind: KINDS[i % 3], cents: 990 + (i * 737) % 4200, stock: i % 4 !== 3}));
+let page = 0, coupon = "";
+const money = cents => "EUR " + (cents / 100).toFixed(2);
+$("category").innerHTML = ["All", ...KINDS].map(k => `<option>${k}</option>`).join("");
+function show() {
+  $("status").textContent = "Loading"; $("list").innerHTML = "";
+  setTimeout(() => {
+    const kind = $("category").value, all = PRODUCTS.filter(p => kind === "All" || p.kind === kind);
+    const pages = Math.ceil(all.length / 6); page = Math.min(Math.max(page, 0), pages - 1);
+    $("status").textContent = `Page ${page + 1} of ${pages}, ${all.length} products`;
+    for (const p of all.slice(page * 6, page * 6 + 6)) {
+      const li = document.createElement("li"), b = document.createElement("button");
+      li.textContent = `${p.name}, ${money(p.cents)}, ${p.stock ? "in stock" : "sold out"} `;
+      b.textContent = `Add ${p.name}`; b.disabled = !p.stock; b.onclick = () => { cart.push(p); total(); };
+      li.append(b); $("list").append(li);
+    }
+  }, 300);
+}
+const sum = () => Math.round(cart.reduce((s, p) => s + p.cents, 0) * (coupon === "SAVE10" ? 0.9 : 1));
+function total() { $("cart").textContent = cart.length ? `${cart.map(p => p.name).join(", ")}. Total ${money(sum())}` : "The cart is empty"; }
+$("category").onchange = () => { page = 0; show(); };
+$("next").onclick = () => { page++; show(); }; $("previous").onclick = () => { page--; show(); };
+$("apply").onclick = () => { coupon = $("coupon").value.trim(); total(); };
+$("order").onclick = () => {
+  const text = [cart.map(p => p.name).sort().join("+"), coupon, $("name").value, $("email").value, $("delivery").value, $("gift").checked].join("|");
+  let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  $("result").textContent = "Checking";
+  setTimeout(() => $("result").textContent = cart.length && $("name").value && $("email").value.includes("@")
+    ? `Practice order accepted. Code ${h.toString(16).toUpperCase().padStart(8, "0")}. Total ${money(sum())}` : "Something is missing", 400);
+};
+show();
+</script></html>
