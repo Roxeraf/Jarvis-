@@ -77,12 +77,12 @@ job Hermes named the download page as its source although it could not open it a
 
 ```
                                    Linux        Mac
-real Hermes 1.1.2, scripted model  14 passed    14 passed
-all other tests                    87 passed    86 passed
+real Hermes 1.1.2, scripted model  16 passed    15 passed
+all other tests                    106 passed   107 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The web test ran on Linux only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
 
 ## Not verified
 

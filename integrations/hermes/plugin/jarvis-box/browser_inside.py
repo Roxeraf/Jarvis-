@@ -153,8 +153,8 @@ def end() -> None:
 
 
 def main() -> None:
-    # Checked while Hermes certainly runs. Without a box, end() would meet the programs of the person.
-    if sys.platform == "darwin" and seen(os.getppid()):
+    # Checked while Hermes still runs (1 means that it is gone). Without a box, end() would meet the programs of the person.
+    if sys.platform == "darwin" and (os.getppid() == 1 or seen(os.getppid())):
         sys.exit("There is no box around the browser")
     given = json.loads(sys.argv[1])
     calls, answers = queue.Queue(), os.fdopen(os.dup(1), "w", encoding="utf-8")
