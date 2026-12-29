@@ -242,7 +242,7 @@ class ChatService:
         title = body.get("description") or "Hermes asks for permission"
         detail = str(body.get("command") or body.get("question") or "")
         if detail.endswith("(plugin approval rule)"):
-            detail = ""  # the title says it all
+            title, _, detail = title.partition("\n")
         payload = {"run_id": run_id, "prompt_id": prompt, "generation": control["execution_generation"]}
         if detail.startswith("computer_use: "):
             title = "Do this on your computer?"

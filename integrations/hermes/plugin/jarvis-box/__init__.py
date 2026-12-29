@@ -27,7 +27,7 @@ from hermes_sdk.terminal import (
 )
 
 from . import screen
-from .browser import browse
+from .browser import approve, asks_to_send, browse
 from .sandbox import Box, SandboxError, check, prefix
 
 plugin = Plugin()
@@ -162,6 +162,25 @@ def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
     return None if screen.allowed(chat) else RequestApproval(screen.QUESTION, rule_key=f"screen:{chat}")
 
 
+@plugin.on(tool.before_call)
+def ask_before_sending(ctx, event) -> ToolBlock | RequestApproval | None:
+    """Reading websites is free. The proxy of the browser sends data only to those that the person approved."""
+    if event.tool_name != "browser_exec" or not (chat := _chat(event)):
+        return None
+    code = str(event.args.get("code") or "")
+    if not (hosts := asks_to_send(chat, code)):
+        return None
+    if any(TASK.search(name) for name in _names(event)):
+        return ToolBlock(
+            "Data can only be sent to a website in a conversation, where the person can be asked"
+        )
+    shown = code if len(code) <= 1500 else code[:1500] + "\n[shortened]"
+    return RequestApproval(
+        f"Send data to {', '.join(hosts)}? Your approval holds for this chat. The step:\n{shown}",
+        rule_key=f"send:{chat}:{','.join(sorted(hosts))}",
+    )
+
+
 @plugin.middleware(tool_execution)
 def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> Forward | Return:
     if event.tool_name == "browser_exec":
@@ -169,6 +188,7 @@ def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> 
         if not (chat := _chat(event)):
             return Return('{"error": "The browser is only available in a conversation"}')
         folder = Path(os.environ["JARVIS_FILES"]).resolve() / chat
+        approve(chat, event.args.get("code"))  # the call only gets here after the person agreed
         return Return(browse(chat, folder, dict(event.args), interrupted))
     if event.tool_name == "computer_use" and (chat := _chat(event)):
         screen.allow(chat)  # the call only gets here after the person agreed

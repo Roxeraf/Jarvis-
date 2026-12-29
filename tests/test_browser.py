@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import importlib.util
 import json
 import socket
+import ssl
+import sys
 import tempfile
 import threading
+import time
+import types
 from pathlib import Path
 
 import pytest
@@ -24,6 +30,10 @@ def load(name: str):
 
 
 web_proxy, screen = load("web_proxy"), load("screen")
+package = types.ModuleType("box_plugin")  # browser.py imports its neighbours, as it does in Hermes
+package.__path__ = [str(PLUGIN), str(PLUGIN.parents[3] / "src" / "jarvis")]
+sys.modules["box_plugin"] = package
+browser = importlib.import_module("box_plugin.browser")
 
 
 @pytest.mark.parametrize(
@@ -50,49 +60,128 @@ def test_a_name_that_also_points_inside_is_refused(monkeypatch):
         web_proxy.public_address("site.example", 25)
 
 
-@pytest.fixture
-def through(monkeypatch):
+class Through:
     """A proxy whose only website is a small local server that keeps what it received."""
-    server, heard = socket.create_server(("127.0.0.1", 0)), []
 
-    def serve():
+    def __init__(self, monkeypatch, folder: Path):
+        self.approved, self.heard = set(), []
+        self.website = web_proxy.Certificates(folder)  # plays a public authority
+        self.server = socket.create_server(("127.0.0.1", 0))
+        address = self.server.getsockname()
+        monkeypatch.setattr(web_proxy, "public_address", lambda host, port: (*address, port == 443))
+        monkeypatch.setattr(
+            web_proxy, "website", lambda: ssl.create_default_context(cadata=self.website.pem.decode())
+        )
+        self.path = f"{folder}/p"
+        self.proxy = web_proxy.WebProxy(Path(self.path), folder, lambda host: host in self.approved)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self) -> None:
         while True:
-            client, _ = server.accept()
-            with client:
-                heard.append(client.recv(9999))
+            client, _ = self.server.accept()
+            with contextlib.suppress(OSError):
+                if client.recv(1, socket.MSG_PEEK) == b"\x16":
+                    client = self.website.context("site.example").wrap_socket(client, server_side=True)
+                got = client.recv(9999)
+                while got.startswith(b"POST") and not got.endswith(b"end"):
+                    got += client.recv(9999)
+                self.heard.append(got)
                 client.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nhello")
+                client.close()
 
-    threading.Thread(target=serve, daemon=True).start()
-    monkeypatch.setattr(web_proxy, "public_address", lambda host, port: server.getsockname())
-    folder = tempfile.TemporaryDirectory(dir="/tmp")  # noqa: S108 - names of socket files must be short
-    path = f"{folder.name}/p"
-    proxy = web_proxy.WebProxy(Path(path))
-
-    def send(text: bytes) -> bytes:
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(path)
-            client.settimeout(5)
-            client.sendall(text)
+    def send(self, *parts: bytes, tls: str = "", trust: bytes = b"") -> bytes:
+        client = socket.socket(socket.AF_UNIX)
+        client.settimeout(5)
+        client.connect(self.path)
+        if tls:
+            client.sendall(f"CONNECT {tls}:443 HTTP/1.1\r\n\r\n".encode())
+            assert b"established" in client.recv(9999)
+            context = ssl.create_default_context(cadata=(trust or self.proxy.certificates.pem).decode())
+            client = context.wrap_socket(client, server_hostname=tls)
+        with client:
+            for part in parts:
+                with contextlib.suppress(ConnectionError):  # refused before everything was sent
+                    client.sendall(part)
+                time.sleep(0.05)
             got = b""
-            while data := client.recv(9999):
-                got += data
-                if b"established" in data:
-                    client.sendall(b"secret bytes")
+            with contextlib.suppress(ConnectionError):
+                while data := client.recv(9999):
+                    got += data
             return got
 
-    yield send, heard
-    proxy.close()
+
+@pytest.fixture
+def through(monkeypatch):
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:  # noqa: S108 - names of socket files must be short
+        through = Through(monkeypatch, Path(folder))
+        yield through
+        through.proxy.close()
 
 
-def test_the_proxy_passes_websites_on(through):
-    send, heard = through
-    head = b"GET http://site.example/a?b=1 HTTP/1.1\r\nHost: site.example\r\nProxy-Connection: keep-alive\r\n\r\n"
-    assert send(head).endswith(b"hello")
-    assert heard[-1] == b"GET /a?b=1 HTTP/1.1\r\nHost: site.example\r\nConnection: close\r\n\r\n"
-    assert send(b"CONNECT site.example:443 HTTP/1.1\r\n\r\n").endswith(b"hello")
-    assert heard[-1] == b"secret bytes"
+def test_reading_websites_is_free(through):
+    head = b"GET http://site.example/a?b=1 HTTP/1.1\r\nHost: other.example\r\nProxy-Connection: keep-alive\r\n\r\n"
+    assert through.send(head).endswith(b"hello")
+    expected = b"GET /a?b=1 HTTP/1.1\r\nHost: site.example\r\nConnection: close\r\n\r\n"
+    assert through.heard[-1] == expected
+    assert through.send(b"GET /a?b=1 HTTP/1.1\r\nHost: other.example\r\n\r\n", tls="site.example").endswith(
+        b"hello"
+    )
+    assert through.heard[-1] == expected
     for wrong in (b"GET ftp://site.example/ HTTP/1.1", b"GET / HTTP/1.1", b"nonsense"):
-        assert b"403 Forbidden" in send(wrong + b"\r\n\r\n")
+        assert b"403 Forbidden" in through.send(wrong + b"\r\n\r\n")
+
+
+@pytest.mark.parametrize("tls", ["", "site.example"])
+def test_data_only_leaves_for_an_approved_website(through, tls):
+    start = "" if tls else "http://site.example"
+    form = f"POST {start}/form HTTP/1.1\r\nContent-Length: 7\r\n\r\n".encode()
+    for head, body in (
+        (form, b"waitend"),
+        (form.replace(b"POST", b"GET"), b"waitend"),
+        (form.replace(b"POST", b"PROPFIND"), b"waitend"),
+        (
+            form.replace(b"POST", b"GET").replace(b"Content-Length: 7", b"Transfer-Encoding: chunked"),
+            b"waitend",
+        ),
+        (form.replace(b"POST", b"GET").replace(b"Content-Length: 7", b"Upgrade: websocket"), b"waitend"),
+    ):
+        assert b"has not approved" in through.send(head, body, tls=tls)
+    assert list(through.proxy.not_sent) == ["site.example"]
+    # A line break that only some servers respect would hide a second request.
+    for trick in (
+        b"A: b\nContent-Length: 7\n\nPOST / HTTP/1.1",
+        b"A: b\rC: d",
+        b" folded",
+        b"Content-Length : 7",
+    ):
+        assert b"not a valid request" in through.send(form.replace(b"Content-Length: 7", trick), tls=tls)
+    assert through.heard == []
+    # Whatever follows a request that only reads stays here, too.
+    through.send(
+        f"GET {start}/ HTTP/1.1\r\nX-HTTP-Method-Override: POST\r\n\r\n".encode() + b"MORE", b"MORE", tls=tls
+    )
+    assert b"MORE" not in through.heard[-1] and b"POST" not in through.heard[-1]
+
+    through.approved.add("site.example")
+    assert through.send(form, b"wait", b"end", tls=tls).endswith(b"hello")
+    assert through.heard[-1].endswith(b"\r\n\r\nwaitend")
+    through.proxy.not_sent.clear()
+    other = form.replace(b"site.example", b"other.example")
+    assert b"has not approved" in through.send(other, tls=tls and "other.example")
+
+
+def test_a_false_website_is_refused(through):
+    # The certificate of the server names site.example only.
+    assert b"no safe connection" in through.send(b"GET / HTTP/1.1\r\n\r\n", tls="other.example")
+    assert through.heard == []
+
+
+def test_hermes_names_the_websites_that_it_sends_to():
+    code = "# send: Forms.Example.org\nprint('# send: not.this.one')\n  # send: nor.this.one\n"
+    assert browser.asks_to_send("a", code) == ["forms.example.org"]
+    browser.approve("a", code)
+    assert browser.asks_to_send("a", code) == []
+    assert browser.asks_to_send("b", code) == ["forms.example.org"]
 
 
 def test_a_question_about_a_click_names_the_button(tmp_path):

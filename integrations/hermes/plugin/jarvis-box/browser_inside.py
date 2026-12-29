@@ -68,6 +68,9 @@ def start_chromium(given: dict) -> subprocess.Popen:
         f"--remote-debugging-port={given['port']}",
         f"--user-data-dir={profile}",
         f"--proxy-server=http://127.0.0.1:{given['proxy_port']}",
+        # The proxy outside reads what leaves, and it checks the certificates of the websites.
+        f"--ignore-certificate-errors-spki-list={given['pin']}",
+        "--disable-quic",
         "--window-size=1280,900",
         # Chromium cannot build its own sandbox inside another one. The box takes its place.
         "--no-sandbox",
