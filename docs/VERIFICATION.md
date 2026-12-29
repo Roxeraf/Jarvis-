@@ -35,7 +35,8 @@ Four words are used strictly:
 | Hermes reads a website in its browser and saves a screenshot | **Real model**, Mac | By hand: the version on python.org was right, 1 minute |
 | Hermes sees the windows and types after approval on macOS | **Real model**, Mac | By hand. It could not start Safari, which led to `open_on_screen` |
 | Data leaves the browser only after the person agreed | **Hostile requests** against the real proxy, local website; the question with real Hermes, scripted model | `test_browser.py`, the live browser test |
-| `open_on_screen` takes only programs and websites | Rules; the program behind it was replaced | `test_browser.py` |
+| `open_on_screen` takes only programs and websites | Rules; and by hand, it opened Safari with a website on the Mac | `test_browser.py` |
+| The proxy checks certificates and holds back a POST on the open internet | By hand on the Mac | Four false certificates and two POST requests refused, three large pages fine |
 
 ## Attempts to break out
 
@@ -82,11 +83,11 @@ job Hermes named the download page as its source although it could not open it a
 ```
                                    Linux        Mac
 real Hermes 1.1.2, scripted model  16 passed    15 passed
-all other tests                    106 passed   107 passed
+all other tests                    150 passed  140 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+The Mac ran the commit before the last change to the screen rules. The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
 
 ## Not verified
 
