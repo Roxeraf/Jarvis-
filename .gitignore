@@ -7,3 +7,13 @@ dist/
 *.egg-info/
 .env
 *.db
+
+# What JARVIS knows about a person never belongs here. Only the invented example does.
+USER.md
+MEMORY.md
+*profile*.toml
+!profile.example.toml
+config.toml
+secrets.toml
+*.db-*
+*.jsonl

@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 
@@ -123,6 +124,13 @@ class HermesClient:
             json={"admission_id": run["admission_id"], "execution_generation": run["execution_generation"]},
         )
 
+    async def cron_jobs(self) -> list[dict]:
+        """Every job of Hermes' own scheduler, the finished ones included."""
+        return (await self._json("GET", "/api/jobs", params={"include_disabled": "true"})).get("jobs") or []
+
+    async def remove_cron_job(self, job_id: str) -> None:
+        await self._json("DELETE", f"/api/jobs/{job_id}")
+
     async def events(self, run_id: str) -> AsyncIterator[dict]:
         """Live run events. The stream may end early; the run status stays the source of truth."""
         timeout = httpx.Timeout(20, read=45)  # Hermes sends a keepalive every 10 seconds
@@ -140,6 +148,31 @@ class HermesClient:
             return
 
 
+async def hermes_cli(command: str, home: Path, *args: str, stdin: str = "", limit: float = 60) -> str:
+    """Run one documented Hermes command in one Hermes home and return what it printed."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            command,
+            *args,
+            env={**os.environ, "HERMES_HOME": str(home), "HERMES_NONINTERACTIVE": "1"},
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except OSError as exc:
+        raise HermesError(f"Cannot run {command}: {exc}") from exc
+    try:
+        out, err = await asyncio.wait_for(process.communicate(stdin.encode()), limit)
+    except (TimeoutError, asyncio.CancelledError):
+        process.kill()
+        await process.wait()
+        raise
+    if process.returncode:
+        problem = (err or out).decode(errors="replace").strip()[-300:]
+        raise HermesError(f"hermes {' '.join(args[:2])}: {problem}")
+    return out.decode(errors="replace")
+
+
 class KanbanBoard:
     """Mirrors JARVIS jobs to Hermes Kanban cards through the documented CLI.
 
@@ -150,33 +183,10 @@ class KanbanBoard:
     ASSIGNEE = "jarvis-worker"
 
     def __init__(self, config: Config, context: Context):
-        self._command = config.hermes_command
-        self._env = {**os.environ, "HERMES_HOME": str(context.hermes_home), "HERMES_NONINTERACTIVE": "1"}
+        self._command, self._home = config.hermes_command, context.hermes_home
 
     async def _run(self, *args: str) -> str:
-        try:
-            process = await asyncio.create_subprocess_exec(
-                self._command,
-                "kanban",
-                *args,
-                env=self._env,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        except OSError as exc:
-            raise HermesError(f"Cannot run {self._command}: {exc}") from exc
-        try:
-            out, err = await asyncio.wait_for(process.communicate(), 60)
-        except (TimeoutError, asyncio.CancelledError):
-            process.kill()
-            await process.wait()
-            raise
-        if process.returncode:
-            raise HermesError(
-                f"hermes kanban {args[0]}: {(err or out).decode(errors='replace').strip()[-300:]}"
-            )
-        return out.decode(errors="replace")
+        return await hermes_cli(self._command, self._home, "kanban", *args)
 
     async def create(self, job: dict) -> str:
         out = await self._run(

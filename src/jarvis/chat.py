@@ -25,6 +25,7 @@ RETRY_DELAYS = (1, 2, 5, 10, 30)
 KEY_RETENTION = 23 * 3600  # Hermes keeps idempotency keys for 24 hours
 
 
+SILENT = "[SILENT]"
 VERDICT = re.compile(r"^\W*VERDICT:\s*(ACCEPT|REJECT)\W*$", re.MULTILINE)
 
 
@@ -104,6 +105,8 @@ class ChatService:
             lines.append(
                 f"This conversation belongs to the project `{project.slug}` ({project.name})."
                 + (f" {project.description}" if project.description else "")
+                + f" Before you plan or decide something in it, look up what was decided earlier: `fact_store` with"
+                f' `probe` and the entity "{project.slug}", then `session_search`. Say so when you find nothing.'
             )
         if message["source"] == "voice":
             lines.append(
@@ -114,6 +117,13 @@ class ChatService:
             lines.append(
                 "This turn is an automatic report about a finished job, not a request from the person."
                 " Do not start, steer or cancel jobs in it."
+            )
+        if message["kind"] == "follow_up":
+            lines.append(
+                "This turn is a follow-up that you agreed on with the person earlier, not a message from them. Do"
+                " what it says now, within what you may do anyway. A reminder is always passed on. A check that"
+                f" finds nothing the person needs to know or decide is answered with only {SILENT}. When the"
+                " reason for a repeated follow-up is gone, remove it with `jarvis_follow_up`."
             )
         return "\n".join(lines)
 
@@ -172,11 +182,13 @@ class ChatService:
 
     async def _follow(self, conversation: dict, mid: str, run_id: str, client: HermesClient) -> None:
         context, cid = conversation["context"], conversation["id"]
+        # The answer to a follow-up may turn out to be nothing, so it only shows when it is complete.
+        live = self.store.message(mid)["kind"] != "follow_up"
         poll = asyncio.create_task(self._poll(conversation, mid, run_id, client))
         try:
             async for event in client.events(run_id):
                 kind = event.get("event", "")
-                if kind == "message.delta":
+                if kind == "message.delta" and live:
                     self.store.broadcast(
                         context,
                         "message.delta",
@@ -309,6 +321,8 @@ class ChatService:
                         "error": error,
                     },
                 )
+        if message["kind"] == "follow_up" and (reply or "").strip().strip("`*.") == SILENT:
+            reply = None
         self.store.update_message(
             mid,
             f"message.{state}",

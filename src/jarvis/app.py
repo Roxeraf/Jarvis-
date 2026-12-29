@@ -7,8 +7,10 @@ from collections.abc import Callable
 
 from .chat import ChatService
 from .config import Config, read_secrets
+from .followups import FollowUps
 from .hermes import HermesClient
 from .jobs import JobEngine
+from .memory import Memory
 from .store import Store
 from .tasks import HermesTasks
 from .voice.base import VoiceError, VoiceProvider
@@ -39,6 +41,8 @@ class Jarvis:
             reviewers or build_reviewers(config),
         )
         self.engine.runners["hermes-task"] = HermesTasks(self.engine, self.clients)
+        self.memory = Memory(config)
+        self.follow_ups = FollowUps(config, self.store, self.clients, self.chat)
         self._voice_factory = voice_factory
         self._fish_key = read_secrets(config.home).get("fish_api_key", "")
         self._cache: dict[str, tuple[float, object]] = {}
@@ -46,8 +50,10 @@ class Jarvis:
     async def start(self) -> None:
         self.chat.start()
         await self.engine.start()
+        self.follow_ups.start()
 
     async def close(self) -> None:
+        await self.follow_ups.close()
         await self.engine.close()
         await self.chat.close()
         for client in self.clients.values():

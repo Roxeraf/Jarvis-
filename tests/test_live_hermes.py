@@ -53,16 +53,18 @@ def wait(check, limit: float, what: str):
 
 
 class Live:
-    def __init__(self, tmp_path: Path):
+    def __init__(self, tmp_path: Path, contexts: tuple[str, ...] = ("private",)):
         self.home, self.repo = tmp_path / "home", make_repo(tmp_path / "repo")
-        self.env = {**os.environ, "JARVIS_HOME": str(self.home)}
+        self.seen = tmp_path / "model.jsonl"
+        self.env = {**os.environ, "JARVIS_HOME": str(self.home), "JARVIS_MODEL_LOG": str(self.seen)}
         self.log = (tmp_path / "processes.log").open("ab")
         self.running: dict[str, subprocess.Popen] = {}
         self.port, self.hermes_port, self.model_port = free_port(), free_port(), free_port()
-        out = self.cli("init", "--context", "private", "--hermes", HERMES, "--port", str(self.port))
+        named = [word for name in contexts for word in ("--context", name)]
+        out = self.cli("init", *named, "--hermes", HERMES, "--port", str(self.port))
         token = next(line.strip() for line in out.splitlines() if line.startswith("  "))
         path = self.home / "config.toml"
-        text = path.read_text().replace(":8652", f":{self.hermes_port}")
+        text = path.read_text().replace(":8652", f":{self.hermes_port}").replace(":8653", f":{free_port()}")
         path.write_text(
             text.replace("[workers.simulated]\nenabled = false", "[workers.simulated]\nenabled = true")
         )
@@ -77,7 +79,8 @@ class Live:
             "model.default": "mock-1",
             "model.context_length": "128000",
         }.items():
-            self.cli("hermes", "private", "config", "set", key, value)
+            for name in contexts:
+                self.cli("hermes", name, "config", "set", key, value)
         self.cli(
             "project", "add", str(self.repo), "--slug", "demo", "--context", "private", "--worker", "simulated",
             "--test", f'["{sys.executable}", "-c", "import os,sys; sys.exit(os.path.exists(\'SIMULATED_BREAKAGE\'))"]',
@@ -222,7 +225,7 @@ def test_message_while_hermes_is_down(live):
     assert live.answer(cid, sent["id"]) == "Your name is Grace."
 
 
-def use(name: str, **arguments) -> str:
+def use(name: str, /, **arguments) -> str:
     return f"[tool:{name} {json.dumps(arguments)}]"
 
 

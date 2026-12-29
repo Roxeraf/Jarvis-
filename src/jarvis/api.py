@@ -829,6 +829,8 @@ async def tool_cancel(jid: str, request: Request, context: Context = Ctx) -> dic
 
 
 def create_app(jarvis: Jarvis) -> FastAPI:
+    from . import personal_api  # it uses the sign-in rules of this module
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await jarvis.start()
@@ -877,5 +879,7 @@ def create_app(jarvis: Jarvis) -> FastAPI:
     )
     app.include_router(router)
     app.include_router(tools)
+    app.include_router(personal_api.router)
+    app.include_router(personal_api.tools)
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
     return app
