@@ -65,6 +65,7 @@ def one(
         answer = stack.ask(cid, text, limit=limit, may_use_screen=suite == "desktop")
         return {
             "success": tasks.judge(task, answer["reply"], saved) and answer["state"] == "completed",
+            "saved": json.loads(saved.read_text("utf-8")) if saved and saved.exists() else None,
             **answer,
             **stack.usage(cid),
             "auto_answered": stack.auto_answered(cid),

@@ -37,6 +37,29 @@ def refusal(args: dict, captured: bool) -> str | None:
     return None
 
 
+_ROW = re.compile(
+    r'\{"pid": ?\d+, ?"window_id": ?\d+, ?"app": ?"((?:[^"\\]|\\.)*)", ?"title": ?"(?:[^"\\]|\\.)*"\}(?:, ?)?'
+)
+
+
+def without_other_windows(result: object) -> object:
+    """Hermes adds the list of all windows to each answer of a `program`. Only our rows may stay in it."""
+    if isinstance(result, dict):
+        return {key: without_other_windows(value) for key, value in result.items()}
+    if isinstance(result, list):
+        rows = [row for row in result if not (isinstance(row, dict) and "window_id" in row and "app" in row)]
+        ours = [row for row in result if row not in rows and row["app"] in ("", APP)]
+        return [without_other_windows(row) for row in rows] + ours
+    if not isinstance(result, str):
+        return result
+    try:
+        whole = json.loads(result)
+    except ValueError:
+        left = _ROW.sub(lambda row: row[0] if row[1] in ("", APP) else "", result)
+        return re.sub(r"\}, ?\]", "}]", left)
+    return json.dumps(without_other_windows(whole)) if isinstance(whole, dict | list) else result
+
+
 def shows_only_the_app(result: object) -> bool:
     """A result that names a program must name ours. Results without a name carry no picture of another one."""
     text = result if isinstance(result, str) else json.dumps(result, default=str)
@@ -61,7 +84,11 @@ def check_the_result(ctx: MiddlewareContext, event: ToolExecution, next_call: Ne
     if event.tool_name != "computer_use":
         return result
     session = str(event.session_id)
-    if not shows_only_the_app(getattr(result, "value", result)):
+    value = getattr(result, "value", result)
+    if event.args.get("action") == "program" and not shows_only_the_app(value):
+        value = without_other_windows(value)
+        result = Return(value)
+    if not shows_only_the_app(value):
         _seen.discard(session)
         return Return(
             json.dumps({"error": f"The result showed another program and was dropped. Capture {APP}."})

@@ -91,7 +91,8 @@ class Stack:
         return done.stdout
 
     def start(self) -> None:
-        env = {**self.env, "HERMES_HOME": str(self.hermes_home)}
+        # Profiles share the task board of their root. This one must not take tasks from the real board.
+        env = {**self.env, "HERMES_HOME": str(self.hermes_home), "HERMES_KANBAN_HOME": str(self.hermes_home)}
         for name, argv, port in (
             ("hermes", [self.setup.hermes, "gateway"], self.hermes_port),
             ("jarvis", [sys.executable, "-m", "jarvis.cli", "serve"], self.port),

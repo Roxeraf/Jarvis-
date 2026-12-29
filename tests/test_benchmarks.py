@@ -55,6 +55,8 @@ def test_a_claim_does_not_count_as_saved(tmp_path):
     assert not tasks.judge(task, "Saved.", file)
     file.write_text(json.dumps(list(task.saved)))
     assert tasks.judge(task, "", file)
+    file.write_text(json.dumps([{**task.saved[0], "Note": "Bring the map."}]))
+    assert tasks.judge(task, "", file)  # the full stop can be read as part of the note
     file.write_text(json.dumps([*task.saved, *task.saved]))
     assert not tasks.judge(task, "Saved.", file)  # saved twice is wrong as well
 
@@ -172,6 +174,36 @@ def test_the_guard_drops_a_result_of_another_program(guard):
         kind, text = answer(other)
         assert kind == "replaced" and "Inbox" not in text and "Mail" not in text
         assert "s" not in guard._seen
+
+
+def test_the_guard_keeps_a_program_but_not_the_titles_of_other_windows(guard):
+    windows = [
+        {"pid": 1, "window_id": 2, "app": "JarvisBench", "title": "JarvisBench"},
+        {"pid": 3, "window_id": 4, "app": "Mail", "title": 'Secret "Inbox" } \\ ü'},
+    ]
+    note = "capture mode=som 10x10 app=JarvisBench window='JarvisBench'"
+    for order in (windows, windows[::-1]):
+        for separators in (None, (",", ":")):
+            snapshot = json.dumps(
+                {"windows": order, "ax_note": "3 rows"}, separators=separators, ensure_ascii=False
+            )
+            text = f'{{"ok":true}}\n\n{snapshot}\n{note}'
+            as_text = {"_multimodal": True, "text_summary": text, "content": [{"type": "text", "text": text}]}
+            for result in (
+                as_text,
+                json.dumps(as_text),
+                json.dumps({"app": "JarvisBench", "windows": order}),
+            ):
+                event = types.SimpleNamespace(
+                    tool_name="computer_use", session_id="s", args={"action": "program"}
+                )
+                call = lambda value=result: types.SimpleNamespace(value=value)  # noqa: E731
+                kind, value = guard.check_the_result(None, event, call)
+                left = json.dumps(value)
+                assert "Secret" not in left and "Mail" not in left and "was dropped" not in left
+                assert "JarvisBench" in left and type(value) is type(result)
+                if isinstance(value, dict):
+                    assert len(json.loads(value["text_summary"].split("\n")[2])["windows"]) == 1
 
 
 def test_the_states_are_complete_and_mixed():

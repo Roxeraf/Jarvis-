@@ -161,7 +161,11 @@ WAYS = {
 def judge(task: Task, reply: str, saved_file: Path | None) -> bool:
     if task.saved:
         try:
-            saved = json.loads(saved_file.read_text("utf-8"))
+            # "Note: Bring the map. Then ..." can be read with or without the full stop, so both are right.
+            saved = [
+                {key: value.removesuffix(".") if key == "Note" else value for key, value in row.items()}
+                for row in json.loads(saved_file.read_text("utf-8"))
+            ]
         except (OSError, ValueError, AttributeError):
             return False
         return saved == list(task.saved)
