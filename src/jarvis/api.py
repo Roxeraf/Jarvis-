@@ -90,6 +90,8 @@ class RetryBody(Body):
 
 class DecisionBody(Body):
     approve: bool
+    digest: str | None = Field(default=None, max_length=64)  # needed to approve: which action the person saw
+    minutes: int | None = None  # only where the approval offers it
 
 
 class HermesTaskBody(Body):
@@ -179,6 +181,13 @@ def _job(jarvis: Jarvis, contexts, jid: str) -> dict:
     row = jarvis.store.job(jid)
     if row["context"] not in contexts:
         raise NotFound("Job not found")
+    return row
+
+
+def _approval(jarvis: Jarvis, who: Caller, aid: str) -> dict:
+    row = jarvis.store.approval(aid)
+    if row["context"] not in who.client.contexts:
+        raise NotFound("Approval not found")
     return row
 
 
@@ -343,6 +352,14 @@ async def status(request: Request, who: Caller = Who) -> dict:
         "hermes_expected": HERMES_VERSION,
         "workers": await jarvis.worker_status(),
         "voice": jarvis.voice_status(),
+        "computer_use": {
+            name: "off"
+            if not (c := jarvis.config.contexts[name]).computer_use
+            else "bounded"
+            if c.computer_use_manifest
+            else "on"
+            for name in names
+        },
         "usage": _usage(jarvis, names),
     }
 
@@ -575,23 +592,38 @@ async def evidence(eid: str, request: Request, who: Caller = Who) -> dict:
 
 @router.get("/approvals")
 async def approvals(request: Request, who: Caller = Who) -> list[dict]:
-    return _jarvis(request).store.approvals(who.client.contexts)
+    jarvis = _jarvis(request)
+    return [jarvis.approvals.view(row) for row in jarvis.store.approvals(who.client.contexts)]
+
+
+@router.get("/approvals/history")
+async def approval_history(request: Request, who: Caller = Who) -> list[dict]:
+    jarvis = _jarvis(request)
+    return [jarvis.approvals.view(row) for row in jarvis.store.approval_history(who.client.contexts)]
+
+
+@router.get("/permissions")
+async def permissions(request: Request, who: Caller = Who) -> list[dict]:
+    """What the person allowed for a short time, and what has not ended yet."""
+    jarvis = _jarvis(request)
+    return [jarvis.approvals.view(row) for row in jarvis.approvals.permissions(who.client.contexts)]
+
+
+@router.post("/permissions/{aid}/end")
+async def end_permission(aid: str, request: Request, who: Caller = Who) -> dict:
+    jarvis = _jarvis(request)
+    _approval(jarvis, who, aid)
+    return jarvis.approvals.view(jarvis.approvals.revoke(aid, who.client.name))
 
 
 @router.post("/approvals/{aid}")
 async def decide(aid: str, body: DecisionBody, request: Request, who: Caller = Who) -> dict:
     jarvis = _jarvis(request)
-    row = jarvis.store.approval(aid)
-    if row["context"] not in who.client.contexts:
-        raise NotFound("Approval not found")
-    if row["state"] != "pending":
-        raise Conflict(f"Already {row['state']}")
-    if row["kind"] == "job":
-        jarvis.engine.decide(row, body.approve, who.client.name)
-    else:
-        await jarvis.chat.answer_approval(row, body.approve)
-        jarvis.store.settle_approval(aid, "approved" if body.approve else "declined", who.client.name)
-    return jarvis.store.approval(aid)
+    _approval(jarvis, who, aid)
+    row = await jarvis.approvals.decide(
+        aid, body.approve, who.client.name, digest=body.digest, minutes=body.minutes
+    )
+    return jarvis.approvals.view(row)
 
 
 @router.get("/events")

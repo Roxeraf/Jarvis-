@@ -3,7 +3,7 @@
 The gateway, Hermes, other programs on this machine and devices in the home network stay unreachable, no matter
 what the model or a web page asks for. This process looks up each name and connects to that exact address.
 
-Reading is free, sending is not: a request that carries data only passes after the person agreed to it in this conversation. To
+Reading is free, sending is not: a request that carries data only passes to a website to which the person agreed. To
 see that also for https, the proxy ends the encryption and starts it again. Its key exists for one browser only, no
 other program trusts it, and the real certificate of the website is checked here.
 """
@@ -138,8 +138,9 @@ def _available(end: socket.socket) -> bytes | None:
         end.settimeout(wait)
 
 
-def _pipe(a: socket.socket, b: socket.socket) -> None:
-    ends = {a: b, b: a}
+def _pipe(client: socket.socket, server: socket.socket, may_send: Callable[[], bool]) -> None:
+    """A connection that carries data both ways. It ends with the first data after the permission is over."""
+    ends = {client: server, server: client}
     while True:
         ready = [end for end in ends if isinstance(end, ssl.SSLSocket) and end.pending()]
         ready = ready or select.select(list(ends), [], [], IDLE)[0]
@@ -147,7 +148,7 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
             return
         for end in ready:
             data = _available(end)
-            if data == b"":
+            if data == b"" or (data and end is client and not may_send()):
                 return
             if data:
                 ends[end].sendall(data)
@@ -219,7 +220,7 @@ class _Handler(socketserver.BaseRequestHandler):
             for line in lines[1:]
             if line.lower().startswith("content-length:")
         )
-        if not reading and not self.server.may_send():
+        if not reading and not self.server.may_send(host):
             self.server.not_sent[host] = None
             raise Refused(f"nothing was sent to {host}, because the person has not agreed to it")
         url = urlsplit(target)
@@ -245,13 +246,13 @@ class _Handler(socketserver.BaseRequestHandler):
                     client.sendall(data)
             else:
                 server.sendall(body)
-                _pipe(client, server)
+                _pipe(client, server, lambda: self.server.may_send(host))
 
 
 class WebProxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, path: Path, keys: Path, may_send: Callable[[], bool]):
+    def __init__(self, path: Path, keys: Path, may_send: Callable[[str], bool]):
         super().__init__(str(path), _Handler)
         self.certificates, self.may_send = Certificates(keys), may_send
         self.not_sent: dict[str, None] = {}

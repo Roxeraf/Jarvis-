@@ -48,12 +48,14 @@ DECLINE = re.compile(
 TEXTS = {
     "de": {
         "approval": "Freigabe nötig. {title}. Sag bestätigen oder ablehnen.",
+        "look": "Freigabe nötig. {title}. Bitte sieh sie dir in JARVIS an.",
         "approved": "Freigegeben.",
         "declined": "Abgelehnt.",
         "failed": "Das hat nicht geklappt. {error}",
     },
     "en": {
         "approval": "Approval needed. {title}. Say confirm or decline.",
+        "look": "Approval needed. {title}. Please look at it in JARVIS.",
         "approved": "Approved.",
         "declined": "Declined.",
         "failed": "That did not work. {error}",
@@ -84,6 +86,7 @@ class Speech:
     text: str
     message_id: str | None = None
     approval_id: str | None = None
+    digest: str | None = None  # the action that this speech described
 
 
 class VoiceSession:
@@ -108,7 +111,7 @@ class VoiceSession:
         self._session_id = ""
         self._queue: deque[Speech] = deque()
         self._speaking: dict[str, Speech] = {}
-        self._announced: set[str] = set()
+        self._announced: dict[str, str | None] = {}  # approval to the digest of what was heard
 
     async def run(self) -> None:
         """Hold the call until it ends. Lost connections are replaced without repeating old speech."""
@@ -210,16 +213,25 @@ class VoiceSession:
         if len(pending) != 1 or pending[0]["id"] not in self._announced or pending[0]["kind"] != "job":
             return False
         try:
-            self.engine.decide(pending[0], approved, f"{self.client} (voice)")
+            await self.chat.approvals.decide(
+                pending[0]["id"],
+                approved,
+                f"{self.client} (voice)",
+                digest=self._announced[pending[0]["id"]],
+            )
         except (Conflict, NotFound):
             return False
         await self._say(Speech(self.texts["approved" if approved else "declined"]))
         return True
 
     def _announce(self, approval: dict) -> None:
+        # What happens on the computer or leaves it has to be seen, so only a coding task can be approved by voice.
+        text = self.texts["approval" if approval["kind"] == "job" else "look"]
         self._queue.append(
             Speech(
-                self.texts["approval"].format(title=speakable(approval["title"])), approval_id=approval["id"]
+                text.format(title=speakable(approval["title"])),
+                approval_id=approval["id"],
+                digest=self.chat.approvals.digest(approval),
             )
         )
 
@@ -233,9 +245,11 @@ class VoiceSession:
                 return
             try:
                 data = event["data"]
-                if event["kind"] == "approval.requested" and data["kind"] == "job":
-                    self._announce(self.store.approval(data["approval_id"]))
-                    await self._speak_next()
+                if event["kind"] == "approval.requested":
+                    approval = self.store.approval(data["approval_id"])
+                    if approval["state"] == "pending":
+                        self._announce(approval)
+                        await self._speak_next()
                 elif event["kind"] in ("message.completed", "message.failed"):
                     message = self.store.message(data["message_id"])
                     if message["source"] == "text":
@@ -272,6 +286,6 @@ class VoiceSession:
         if speech and speech.message_id:
             self.store.update_message(speech.message_id, heard_text=event.heard_text)
         if speech and speech.approval_id and event.completed:
-            self._announced.add(speech.approval_id)
+            self._announced[speech.approval_id] = speech.digest
         await self._send({"type": "spoken", "reply_id": event.reply_id, "completed": event.completed})
         await self._speak_next()

@@ -35,7 +35,6 @@ IDLE = 600  # seconds after which an unused browser closes
 LONGEST = 600
 # Hermes names a website in the first lines of its code. The person is asked before that code runs.
 SEND = re.compile(r"^# send: *([a-z0-9.-]+\.[a-z0-9-]+) *$", re.M | re.I)
-_approved: set[str] = set()  # the conversations in which Hermes may send
 KEEP = ("PATH", "LANG", "LC_ALL", "TZ")
 PATTERNS = (
     # The full Chromium does not start on macOS without the window server, which a box must not reach.
@@ -51,16 +50,19 @@ def chromium() -> Path | None:
     return next((path for pattern in PATTERNS for path in sorted(HOME.glob(pattern), reverse=True)), None)
 
 
-def asks_to_send(chat: str, code: object) -> list[str]:
-    """The websites that this code names, as long as the person has not agreed in this conversation."""
-    if chat in _approved:
-        return []
+def named(code: object) -> list[str]:
+    """The websites to which this code wants to send."""
     return list(dict.fromkeys(host.lower() for host in SEND.findall(str(code or ""))))
 
 
-def approve(chat: str, code: object) -> None:
-    if asks_to_send(chat, code):
-        _approved.add(chat)
+def covers(host: str, website: str) -> bool:
+    return host == website or host.endswith(f".{website}")
+
+
+def asks_to_send(code: object, allowed: dict[str, float]) -> list[str]:
+    """The named websites that need a question. `allowed` has the end of each permission that the person gave."""
+    good = [website for website, until in allowed.items() if time.time() < until]
+    return [host for host in named(code) if not any(covers(host, website) for website in good)]
 
 
 def _python_paths() -> list[Path]:
@@ -87,10 +89,11 @@ class Browser:
             raise SandboxError("Chromium is not installed. Run `jarvis hermes setup`.")
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock, self.used = threading.Lock(), time.monotonic()
+        self.sending: list[str] = []  # the websites that the running code named, after the person agreed
         # A short path, because names of socket files may only have about 100 characters.
         self.temp = Path(tempfile.mkdtemp(prefix=MINE, dir="/tmp")).resolve()  # noqa: S108
         self.keys = Path(tempfile.mkdtemp(prefix=MINE, dir="/tmp"))  # noqa: S108 - stays outside of the box
-        self.proxy = WebProxy(self.temp / "proxy", self.keys, lambda: chat in _approved)
+        self.proxy = WebProxy(self.temp / "proxy", self.keys, self.may_send)
         trusted = self.temp / "ca.pem"
         trusted.write_bytes(self.proxy.certificates.pem)
         port, proxy_port = _free_ports(2)
@@ -151,7 +154,17 @@ class Browser:
     def alive(self) -> bool:
         return self.process.poll() is None
 
+    def may_send(self, host: str) -> bool:
+        return any(covers(host.lower(), website) for website in self.sending)
+
     def run(self, code: str, timeout: float, stopped) -> dict:
+        self.sending = named(code)
+        try:
+            return self._run(code, timeout, stopped)
+        finally:
+            self.sending = []
+
+    def _run(self, code: str, timeout: float, stopped) -> dict:
         self.used = time.monotonic()
         self.proxy.not_sent.clear()
         self.process.stdin.write(json.dumps({"code": code, "timeout": timeout}).encode() + b"\n")

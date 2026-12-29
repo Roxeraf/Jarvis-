@@ -40,6 +40,8 @@ class Jarvis:
             workers or build_workers(config, self.clients),
             reviewers or build_reviewers(config),
         )
+        self.approvals = self.chat.approvals
+        self.approvals.engine = self.engine
         self.engine.runners["hermes-task"] = HermesTasks(self.engine, self.clients)
         self.memory = Memory(config)
         self.follow_ups = FollowUps(config, self.store, self.clients, self.chat)
