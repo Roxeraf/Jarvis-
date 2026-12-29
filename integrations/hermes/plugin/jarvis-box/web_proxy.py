@@ -114,7 +114,9 @@ class Certificates:
                     + leaf.public_bytes(serialization.Encoding.PEM)
                     + self.pem
                 )
-                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                # Hermes replaces this class with one of truststore, which asks also a browser for a certificate.
+                original = next(kind for kind in ssl.SSLContext.__mro__ if kind.__module__ == "ssl")
+                context = original(ssl.PROTOCOL_TLS_SERVER)
                 try:
                     context.load_cert_chain(file)
                 finally:

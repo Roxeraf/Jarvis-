@@ -280,6 +280,20 @@ def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
         assert any(sign in text for sign in ("refused to connect", "not a public website", "chrome-error://"))
 
 
+@pytest.mark.skipif(
+    not (CHROMIUM and os.environ.get("JARVIS_TEST_INTERNET")),
+    reason="set JARVIS_TEST_INTERNET=1 to open real websites",
+)
+def test_the_browser_reads_real_websites_and_holds_back_data(live):
+    cid = live.post("/conversations", context="private")["id"]
+    send = "fetch('https://example.com/', {method: 'POST', body: 'x'}).then(r => r.text())"
+    code = (
+        f"new_tab('https://example.com/'); wait_for_load(); print(js('document.title')); print(js({send!r}))"
+    )
+    seen = live.say(cid, use("browser_exec", code=code))
+    assert "Example Domain" in seen and "nothing was sent to example.com" in seen and "not_sent" in seen
+
+
 @pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")
 def test_the_person_agrees_once_before_programs_are_used(live):
     window = subprocess.Popen(

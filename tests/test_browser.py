@@ -15,6 +15,7 @@ import types
 from pathlib import Path
 
 import pytest
+import truststore
 
 from jarvis import screen_rules
 from jarvis.chat import _on_screen
@@ -165,6 +166,28 @@ def test_data_only_leaves_after_the_person_agreed(through, tls):
     through.approved = True
     assert through.send(form, b"wait", b"end", tls=tls).endswith(b"hello")
     assert through.heard[-1].endswith(b"\r\n\r\nwaitend")
+
+
+def test_the_proxy_works_inside_of_hermes(tmp_path):
+    truststore.inject_into_ssl()  # as Hermes' gateway does when it starts
+    try:
+        certificates = web_proxy.Certificates(tmp_path)
+        inside = certificates.context("site.example")
+    finally:
+        truststore.extract_from_ssl()
+    assert type(inside).__module__ == "ssl"  # the other class only fails on macOS
+    a, b = socket.socketpair()
+
+    def answer():
+        with inside.wrap_socket(a, server_side=True) as server:
+            server.sendall(b"hello")
+
+    thread = threading.Thread(target=answer)
+    thread.start()
+    outside = ssl.create_default_context(cadata=certificates.pem.decode())
+    with outside.wrap_socket(b, server_hostname="site.example") as client:
+        assert client.recv(9) == b"hello"
+    thread.join(5)
 
 
 def test_a_false_website_is_refused(through):
