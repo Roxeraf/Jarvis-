@@ -137,10 +137,15 @@ in 1 to 2 seconds each, an expired certificate was refused, and a form was held 
 
 The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live tests with real Hermes and a scripted model
 passed, among them the two for the screen (one was skipped, because it needs the open internet), and 217 other tests
-passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
+passed, 20 of them in a browser.
 
 After identity, memory and follow-ups, on Linux only: 28 live tests with real Hermes and a
 scripted model passed (3 skipped: two for the screen and one that needs the open internet), and 256 other tests passed, 22 of them in a browser.
+
+On 29 December 2026 the Mac was updated to `b1c700d`, with the new client, the plugin, the character and the memory. Checked
+there with the real model: an https page in JARVIS' browser, recalling, correcting and forgetting facts, a reminder, a
+card for the screen and one for a form (both declined), and the pages of the client in Chromium. Safari, a real phone and
+the end of a 30-minute permission were not checked.
 
 ## Measured with a real model
 

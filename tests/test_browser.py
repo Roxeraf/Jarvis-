@@ -380,6 +380,74 @@ def test_a_position_without_a_certain_name_has_none(read):
     assert screen.at_point(read, 50, 110) is None
 
 
+def test_on_macos_the_numbers_show_that_the_list_is_complete(monkeypatch):
+    counts = {"element_count": 1, "total_element_count": 1, "returned_element_count": 1}
+    read = look(SAVE, elements_complete=False, **counts)
+    monkeypatch.setattr(screen.sys, "platform", "linux")
+    assert screen.at_point(read, 50, 110) is None
+    monkeypatch.setattr(screen.sys, "platform", "darwin")
+    assert screen.at_point(read, 50, 110) == "Save (AXButton)"
+    for change in (
+        {"total_element_count": 2},
+        {"element_count": 2},
+        {"truncated": True},
+        {"truncated": None},
+    ):
+        assert screen.at_point({**read, **change}, 50, 110) is None
+    assert screen.at_point(look(SAVE, elements_complete=False), 50, 110) is None
+
+
+def test_the_practice_form_as_macos_describes_it(monkeypatch):
+    monkeypatch.setattr(screen.sys, "platform", "darwin")
+    places = {
+        "Title (AXTextField)": (246, 238, 644, 52),
+        "Person (AXTextField)": (246, 310, 644, 52),
+        "Place (AXTextField)": (246, 382, 644, 52),
+        "Note (AXTextField)": (246, 454, 644, 52),
+        "Urgent (AXCheckBox)": (246, 526, 132, 36),
+        "Save entry (AXButton)": (246, 582, 181, 52),
+    }
+    rows = [
+        {"element_index": 0, "role": "AXWindow", "label": "JarvisBench", "depth": 0}
+        | {"screenshot_frame": {"x": 0, "y": 0, "w": 1040, "h": 864}},
+        {"element_index": 1, "role": "AXMenuBarItem", "label": "Apple", "depth": 1, "parent_index": 2},
+        {"element_index": 2, "role": "AXMenuBar", "label": "", "depth": 0}
+        | {"screenshot_frame": {"x": -1208, "y": -392, "w": 3024, "h": 66}},
+    ]
+    for name, (x, y, w, h) in places.items():
+        label, role = name.rstrip(")").split(" (")
+        rows.append(
+            {"element_index": len(rows), "role": role, "label": label, "depth": 1, "parent_index": 0}
+            | {"screenshot_frame": {"x": x, "y": y, "w": w, "h": h}}
+        )
+    counts = dict.fromkeys(("element_count", "total_element_count", "returned_element_count"), len(rows))
+    bounds = {"x": 604, "y": 196, "width": 520, "height": 432}
+    title = {"role": "AXStaticText", "label": "Title", "frame": {"x": 640, "y": 320, "w": 60, "h": 17}}
+    read = look(*rows, elements_complete=False, window_bounds=bounds, observations=[title], **counts)
+    read |= {"screenshot_width": 1040, "screenshot_height": 864}
+    for name, (x, y, w, h) in places.items():
+        assert screen.at_point(read, x + w // 2, y + h // 2) == name
+    assert screen.at_point(read, 90, 260) is None  # the text in front of the field
+
+
+def text(label: str, x: int, y: int, w: int, h: int) -> dict:
+    """The driver lists texts apart, with their place on the screen only."""
+    return {
+        key: v
+        for key, v in control(0, "AXStaticText", label, x, y, w, h).items()
+        if key in ("role", "label", "frame")
+    }
+
+
+def test_texts_count_that_the_driver_lists_apart():
+    window = {**text("Ideas", 0, 0, 400, 300), "role": "AXWindow"}
+    at = lambda *texts: screen.at_point(look(SAVE, observations=[window, *texts]), 50, 110)  # noqa: E731
+    assert at(text("Save", 20, 102, 40, 15), text("Delete", 200, 100, 60, 20)) == "Save (AXButton)"
+    assert at(text("Save", 8, 98, 84, 24)) == "Save (AXButton)"  # its own text is a little larger
+    assert at(text("Delete", 20, 102, 40, 15)) is None
+    assert at(text("Save", 45, 102, 90, 15)) is None
+
+
 def test_only_the_outside_of_the_window_is_refused():
     everywhere = control(3, "AXButton", "Save", -10, -10, 900, 900)
     assert screen.at_point(look(everywhere), 399, 299)

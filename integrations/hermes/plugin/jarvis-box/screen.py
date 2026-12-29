@@ -126,7 +126,7 @@ def open_now(app: str, url: str) -> str:
 
 def at_point(read: dict, x: int, y: int) -> str | None:
     """What a click at this position of the window presses, or None if that is not certain."""
-    if read.get("elements_complete") is not True or read.get("truncated"):
+    if not _all_listed(read):
         return None  # something that nobody listed could be there
     if read.get("popups") or read.get("dialogs") or read.get("screenshot_frame_valid") is False:
         return None  # an open menu can lie above the window
@@ -139,6 +139,13 @@ def at_point(read: dict, x: int, y: int) -> str | None:
                 there.append((box, row))
         elif (box := _box(row.get("frame"))) and _overlap(box, _box(read["window_bounds"])):
             return None  # it is visible, but nobody knows where in the picture
+    for row in read.get("observations") or []:  # texts and groups, which only have a place on the screen
+        if (
+            (box := _in_the_picture(_box(row.get("frame")), read))
+            and box[0] <= x <= box[2]
+            and box[1] <= y <= box[3]
+        ):
+            there.append((box, row))
     controls = [item for item in there if not _PASSIVE.fullmatch(_role(item[1]))]
     if not controls:
         return None
@@ -156,9 +163,20 @@ def at_point(read: dict, x: int, y: int) -> str | None:
             passive = _PASSIVE.fullmatch(_role(row))
             if not passive and (box == inner or (linked and row["element_index"] not in above)):
                 return None
-        elif not _within(box, inner) or str(row.get("label") or "") not in known:
-            return None  # it lies across the control, or it says something else than the control
+        elif not _within(box, inner, 4 if _PASSIVE.fullmatch(_role(row)) else 0):
+            return None  # it lies across the control
+        elif str(row.get("label") or "") not in known:
+            return None  # it says something else than the control
     return f"{' '.join(str(control.get('label') or '').split()) or 'without a name'} ({_role(control)})"
+
+
+def _all_listed(read: dict) -> bool:
+    """The driver never says so on macOS, not even for a full list. Hermes compares the numbers then, and so do we."""
+    if read.get("truncated") is not False:
+        return False
+    counts = [read.get(f"{name}element_count") for name in ("", "total_", "returned_")]
+    by_number = sys.platform == "darwin" and counts == [len(read["elements"])] * 3
+    return read.get("elements_complete") is True or (read.get("elements_complete") is False and by_number)
 
 
 def _role(row: dict) -> str:
@@ -174,8 +192,19 @@ def _box(frame: object) -> tuple | None:
     return (x, y, x + w, y + h) if w > 0 and h > 0 else None
 
 
-def _within(small: tuple, large: tuple) -> bool:
-    return large[0] <= small[0] and large[1] <= small[1] and small[2] <= large[2] and small[3] <= large[3]
+def _within(small: tuple, large: tuple, slack: int = 0) -> bool:
+    return all(
+        a - b <= slack for a, b in zip((*large[:2], *small[2:]), (*small[:2], *large[2:]), strict=True)
+    )
+
+
+def _in_the_picture(box: tuple | None, read: dict) -> tuple | None:
+    """A place on the screen as a place in the picture of the window."""
+    if box is None:
+        return None
+    left, top, right, bottom = _box(read["window_bounds"])
+    wide, high = read["screenshot_width"] / (right - left), read["screenshot_height"] / (bottom - top)
+    return (box[0] - left) * wide, (box[1] - top) * high, (box[2] - left) * wide, (box[3] - top) * high
 
 
 def _overlap(a: tuple, b: tuple | None) -> bool:
