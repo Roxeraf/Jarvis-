@@ -84,6 +84,8 @@ class Box:
     network: str = "none"
     keychain: bool = False  # only for a program whose own login is stored there
     siblings: tuple[Path, ...] = ()  # files that are replaced through a temporary file beside them
+    ports: tuple[int, ...] = ()  # local ports between its own processes, although it has no network
+    browser: bool = False  # what Chromium needs from macOS to draw pages
 
 
 def toolchains() -> list[Path]:
@@ -215,6 +217,21 @@ def seatbelt_profile(box: Box) -> str:
             ' (global-name "com.apple.SystemConfiguration.DNSConfiguration")'
             ' (global-name "com.apple.networkd") (global-name "com.apple.trustd")'
             ' (global-name "com.apple.trustd.agent"))',
+        ]
+    if box.ports:
+        # On Linux the box has a loopback interface of its own.
+        lines += [
+            f'(allow network-bind network-inbound (local ip "localhost:{port}"))\n'
+            f'(allow network-outbound (remote ip "localhost:{port}"))'
+            for port in box.ports
+        ]
+    if box.browser:
+        lines += [
+            # Its processes find each other through a name that only they use.
+            '(allow mach-register mach-lookup (global-name-regex #"^org\\.chromium\\.|^com\\.google\\."))',
+            '(allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))',
+            "(allow ipc-posix-shm)",
+            "(allow iokit-get-properties)",
         ]
     if box.keychain:
         chain = Path.home() / "Library/Keychains"

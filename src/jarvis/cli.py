@@ -23,9 +23,11 @@ PORTS = 8652
 LOGIN_COMMANDS = ("model", "auth", "login", "setup", "portal", "connections")
 HERMES_SETTINGS = {
     "terminal.backend": "jarvis_box",
-    "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "memory", "session_search", "skills", "todo"]',
+    "platform_toolsets.api_server": '["jarvis", "web", "file", "terminal", "browser-use", "memory", "session_search", "skills", "todo"]',
     # Installed by default, and not limited by the list above: tools for a paired phone.
     "agent.disabled_toolsets": '["mobile_device"]',
+    # The person decides, never a second model.
+    "approvals.mode": "manual",
     "tools.tool_search.enabled": "off",
     "fallback_providers": "[]",  # another account could cost money, so Hermes never changes to one by itself
 }
@@ -216,10 +218,24 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
                 shutil.copyfile(_assets() / "plugin" / item / file, plugin / file)
             _hermes(config, name, "plugins", "enable", item)
         shutil.copyfile(Path(sandbox.__file__), plugin / "sandbox.py")
+        for file in ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"):
+            shutil.copyfile(_assets() / "plugin" / "jarvis-box" / file, plugin / file)
         # The shell, file and code tools of Hermes run in the sandbox of the jarvis-box plugin. Without that
         # plugin the backend does not exist, and Hermes refuses the tools instead of using this machine.
-        for key, value in HERMES_SETTINGS.items():
+        settings = dict(HERMES_SETTINGS)
+        if context.computer_use:
+            toolsets = json.loads(settings["platform_toolsets.api_server"])
+            settings["platform_toolsets.api_server"] = json.dumps([*toolsets, "computer_use"])
+        # Otherwise Hermes refuses the screen of this machine, because its terminal runs in a sandbox.
+        settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
+        for key, value in settings.items():
             _hermes(config, name, "config", "set", key, value)
+        packages = [] if os.environ.get("JARVIS_CHROMIUM") else ["chromium"]
+        packages += ["cua-driver"] if context.computer_use else []
+        if packages and _hermes(config, name, "pm", "install", *packages, check=False).returncode:
+            print(
+                f"  Hermes could not install {' and '.join(packages)}. Everything else works. Run this again later."
+            )
         _hermes(config, name, "kanban", "init")
     print("\nNow choose a model for each context, for example:")
     for name in config.contexts:

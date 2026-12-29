@@ -22,7 +22,7 @@ def think(body: dict) -> dict:
     if last["role"] == "tool":
         if "awaiting_approval" in text:
             return {"content": "I prepared the task. It starts as soon as you approve it."}
-        return {"content": f"The tool answered: {text[:1500]}"}
+        return {"content": f"The tool answered: {text[:1500] + (text[-600:] if len(text) > 1500 else '')}"}
     if "[JARVIS job report]" not in text:
         if "they failed" in text and "[repair:" in text:
             text = text[text.index("[repair:") :].replace("[repair:", "[tool:", 1)

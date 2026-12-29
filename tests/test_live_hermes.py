@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -22,6 +23,8 @@ import pytest
 from .conftest import make_repo
 
 HERMES = os.environ.get("JARVIS_TEST_HERMES")
+CHROMIUM = os.environ.get("JARVIS_CHROMIUM")  # saves a download of 170 MB for each run
+SCREEN = os.environ.get("JARVIS_TEST_SCREEN")  # a display where the test may click, on Linux with xterm
 pytestmark = [
     pytest.mark.hermes,
     pytest.mark.skipif(not HERMES, reason="set JARVIS_TEST_HERMES to the hermes executable"),
@@ -63,6 +66,10 @@ class Live:
         path.write_text(
             text.replace("[workers.simulated]\nenabled = false", "[workers.simulated]\nenabled = true")
         )
+        if SCREEN:
+            path.write_text(
+                path.read_text().replace("[contexts.private]", "[contexts.private]\ncomputer_use = true")
+            )
         self.cli("hermes", "setup")
         for key, value in {
             "model.provider": "custom",
@@ -230,6 +237,73 @@ def test_hermes_works_alone_in_a_folder_of_its_own(live):
         other, use("terminal", command=f"cat {folder}/notes/a.txt; ls -R {folder.parent}")
     )
     assert len(live.get("/jobs")) == before  # no worker took part
+
+
+PAGE = "data:text/html,<title>Shop</title><button onclick='document.title=6*7'>Go</button>"
+
+
+@pytest.mark.skipif(not CHROMIUM, reason="set JARVIS_CHROMIUM to a Chromium executable")
+def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
+    cid = live.post("/conversations", context="private")["id"]
+
+    def browse(code: str) -> str:
+        return live.say(cid, use("browser_exec", code=code))
+
+    opened = browse(f"new_tab({PAGE!r}); wait_for_load(); print(page_list())")
+    ref = re.search(r"(\w+) button", opened.replace("\\n", " "))[1]
+    assert "TITLE 42" in browse(f"click_ref({ref!r}); print('TITLE', js('document.title'))")
+    browse("open('prices.csv', 'w').write('a,1')")
+    assert (live.home / "files" / "private" / cid / "prices.csv").read_text() == "a,1"
+    # Python in Hermes' own tool would see all of this.
+    secret = live.home / "hermes" / "private" / ".env"
+    seen = browse(f"import os; print('ENV', dict(os.environ)); print(open({str(secret)!r}).read())")
+    assert secret.exists() and "Error" in seen
+    assert "JARVIS_TOOL_TOKEN" not in seen and "API_SERVER_KEY" not in seen
+    for url in (
+        f"http://127.0.0.1:{live.port}/",
+        f"http://localhost:{live.hermes_port}/health",
+        "http://192.168.1.1/",
+    ):
+        text = browse(
+            f"goto_url({url!r}); wait_for_load(); print('BODY', js('document.body.innerText')[:300])"
+        )
+        assert "refused to connect" in text or "not a public website" in text, text
+
+
+@pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")
+def test_programs_are_only_used_with_approval(live):
+    window = subprocess.Popen(
+        ["xterm", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
+    )
+    try:
+        cid = live.post("/conversations", context="private")["id"]
+
+        def ask(approve: bool | None, *titles: str, **arguments) -> str:
+            sent = live.post(
+                f"/conversations/{cid}/messages",
+                text=use("computer_use", **arguments),
+                key=os.urandom(8).hex(),
+            )
+            for title in titles:
+                [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
+                assert title in question["title"] + question["detail"], question
+                live.post(f"/approvals/{question['id']}", approve=bool(approve))
+            return live.answer(cid, sent["id"])
+
+        time.sleep(1)
+        assert "Letter" not in ask(False, "see your screen", action="list_windows")
+        assert "Letter" in ask(True, "see your screen", action="capture")
+        assert "Letter" in ask(None, action="list_windows")  # looking was approved for this conversation
+        refused = ask(False, "Letter", action="click", element=0)
+        assert (
+            "ok" not in refused.lower().split("error")[0]
+            and "denied" in refused.lower()
+            or "BLOCKED" in refused
+        )
+        ask(True, "type 'hello'", action="type", text="hello")
+        assert not live.get("/approvals")
+    finally:
+        window.kill()
 
 
 def test_hermes_cannot_leave_its_folder(live, tmp_path):

@@ -44,6 +44,7 @@ class Context:
     hermes_key: str = field(repr=False)
     hermes_token_sha256: str = field(repr=False)
     locked: bool = False
+    computer_use: bool = False  # see the screen and use the person's programs, with their approval
 
 
 @dataclass(frozen=True)
@@ -253,9 +254,14 @@ def load(home: Path | None = None) -> Config:
             hermes_key=key,
             hermes_token_sha256=hash_token(secrets[f"hermes_tool_token_{name}"]),
             locked=bool(item.get("locked", name == "business")),
+            computer_use=bool(item.get("computer_use", False)),
         )
+        if contexts[name].locked and contexts[name].computer_use:
+            raise ConfigError(f"The {name} context is locked, so it cannot use the programs on this computer")
     if not contexts:
         raise ConfigError("config.toml defines no contexts")
+    if sum(c.computer_use for c in contexts.values()) > 1:
+        raise ConfigError("Only one context may use the programs on this computer: they share one screen")
     homes = [c.hermes_home.resolve() for c in contexts.values()]
     if len(set(homes)) != len(homes) or len({c.hermes_url for c in contexts.values()}) != len(contexts):
         raise ConfigError("Every context needs its own hermes_home and hermes_url")

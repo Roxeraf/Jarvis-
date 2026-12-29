@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import re
 import time
+from pathlib import Path
 
 from .config import Config
 from .hermes import TERMINAL_RUN, HermesClient, HermesError
@@ -29,6 +31,16 @@ def split_verdict(reply: str) -> tuple[str | None, str | None]:
     """Take the machine-readable verdict out of a job report. Two different verdicts count as none."""
     found = set(VERDICT.findall(reply))
     return VERDICT.sub("", reply).strip() or None, found.pop().lower() if len(found) == 1 else None
+
+
+def _name_the_button(step: str, screen: Path) -> str:
+    """Hermes asks about "click element #12". The jarvis-box plugin wrote down what that is."""
+    try:
+        shown = json.loads(screen.read_text("utf-8"))
+    except (OSError, ValueError):
+        return step
+    named = re.sub(r"element #(\d+)", lambda n: shown["elements"].get(n[1], n[0]), step)
+    return f"{named}\nProgram: {shown['app']}, window: {shown['window']}"
 
 
 class ChatService:
@@ -227,15 +239,24 @@ class ChatService:
         if not prompt or control.get("execution_generation") is None:
             return
         body = control.get("payload") if isinstance(control.get("payload"), dict) else control
-        detail = body.get("command") or body.get("description") or body.get("question") or ""
+        title = body.get("description") or "Hermes asks for permission"
+        detail = str(body.get("command") or body.get("question") or "")
+        if detail.endswith("(plugin approval rule)"):
+            detail = ""  # the title says it all
+        payload = {"run_id": run_id, "prompt_id": prompt, "generation": control["execution_generation"]}
+        if detail.startswith("computer_use: "):
+            title = "Do this on your computer?"
+            box = self.config.contexts[conversation["context"]].hermes_home / "box" / conversation["id"]
+            detail = _name_the_button(detail.removeprefix("computer_use: "), box / "screen.json")
+            payload["whole_chat"] = True
         self.store.request_approval(
             context=conversation["context"],
             conversation_id=conversation["id"],
             kind="hermes",
             ref=f"{run_id}:{prompt}",
-            title=body.get("description") or "Hermes asks for permission",
-            detail=str(detail),
-            payload={"run_id": run_id, "prompt_id": prompt, "generation": control["execution_generation"]},
+            title=title,
+            detail=detail,
+            payload=payload,
         )
 
     def _settle(self, mid: str, run_id: str, run: dict) -> None:
@@ -293,8 +314,9 @@ class ChatService:
         )
         return message
 
-    async def answer_approval(self, approval: dict, approved: bool) -> None:
+    async def answer_approval(self, approval: dict, approved: bool, whole_chat: bool = False) -> None:
         payload = approval["payload"]
+        yes = "session" if whole_chat and payload.get("whole_chat") else "once"
         await self.clients[approval["context"]].approve(
-            payload["run_id"], payload["prompt_id"], payload["generation"], "once" if approved else "deny"
+            payload["run_id"], payload["prompt_id"], payload["generation"], yes if approved else "deny"
         )

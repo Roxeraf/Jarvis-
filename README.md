@@ -57,6 +57,6 @@ Hermes accepted. What a worker says about its own work is stored but decides not
 
 ```sh
 uv run pytest                                                             # no account needed
-JARVIS_TEST_HERMES=$(command -v hermes) uv run pytest tests/test_live_hermes.py   # with a real Hermes
+JARVIS_TEST_HERMES=$(command -v hermes) uv run pytest tests/test_live_hermes.py   # with a real Hermes; JARVIS_CHROMIUM=<path> adds the browser
 uv run ruff check . && uv run ruff format --check .
 ```
