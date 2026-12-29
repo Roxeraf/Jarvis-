@@ -53,6 +53,10 @@ class Stack:
         self.port, self.hermes_port = free_port(), free_port()
         if self.home.exists() or self.hermes_home.exists():
             raise SystemExit(f"{self.home} or {self.hermes_home} is left from another run. Remove it first.")
+        if setup.sign_in:
+            # Written first: otherwise the gateway of that home, if one runs, would serve this profile as well.
+            self.hermes_home.mkdir(parents=True, mode=0o700)
+            (self.hermes_home / "config.yaml").write_text("gateway:\n  standalone: true\n")
         out = self.cli("init", "--context", "private", "--hermes", setup.hermes, "--port", str(self.port))
         token = next(line.strip() for line in out.splitlines() if line.startswith("  "))
         path = self.home / "config.toml"
