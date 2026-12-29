@@ -56,7 +56,9 @@ def needs_person(step: str, app: str, window: str) -> bool:
     if _CLICK.match(step):
         # Without a name nobody can tell what a click does: a bare position, an unknown number, a picture.
         unnamed = re.search(
-            r"click(?: element #| at |$)|without a name \((?!text|edit|document|web|group)", step
+            r"click(?: element #| at |$)|without a name \((?!(?:ax)?(?:text|edit|document|web|group))",
+            step,
+            re.I,
         )
         return bool(unnamed or _SERIOUS.search(step.split("click ", 1)[1]))
     if step.startswith("type "):
