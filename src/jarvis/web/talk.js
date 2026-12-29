@@ -13,7 +13,7 @@ export const liveText = (mid) => state.live[mid]?.replace(/\n+\W*VERDICT\b[^\n]*
 const TOOLS = {
   web_search: "Searching the web", web_extract: "Reading a website", browser_exec: "Using its browser", computer_use: "Using your computer",
   open_on_screen: "Opening something on your screen", terminal: "Running a command", read_file: "Reading a file", write_file: "Writing a file",
-  patch: "Changing a file", search_files: "Searching files", memory: "Remembering", session_search: "Looking through earlier conversations",
+  patch: "Changing a file", search_files: "Searching files", memory: "Remembering", fact_store: "Using its memory", jarvis_follow_up: "Planning a follow-up", session_search: "Looking through earlier conversations",
   jarvis_start_job: "Preparing a task", jarvis_start_task: "Preparing a task", jarvis_job_status: "Checking a task", jarvis_list_projects: "Looking at your projects",
 };
 export const toolText = (name) => TOOLS[name] ?? `Using ${String(name).replaceAll("_", " ")}`;
@@ -22,7 +22,7 @@ function progress(message) {
   const steps = state.tools[message.id] ?? [], waits = mine(state.approvals).some((a) => a.conversation_id === message.conversation_id && a.kind === "hermes");
   const last = steps.at(-1), now = waits ? "Waiting for your decision" : message.error ? `Waiting. ${message.error}`
     : last && !last.done ? (last.tool === "computer_use" && state.step ? `Using your computer: ${state.step}` : toolText(last.tool))
-    : message.kind === "job_report" ? "Judging the evidence" : "Thinking";
+    : message.kind === "job_report" ? "Judging the evidence" : message.kind === "follow_up" ? "Following up" : "Thinking";
   const stop = attempt(async () => { await api("POST", `/messages/${message.id}/stop`); });
   return el("div", { class: `progress ${waits ? "waits" : ""}`, "data-key": "progress" },
     steps.length > 1 && el("details", { class: "steps", "data-key": "steps" }, el("summary", {}, `${steps.length} steps`),
@@ -36,6 +36,7 @@ function turnView(message, jobs) {
   const open = ["accepted", "running"].includes(message.state), text = message.reply ?? liveText(message.id);
   return el("div", { class: "turn", "data-turn": message.id, "data-key": message.id },
     message.kind === "user" && el("div", { class: "mine" }, el("span", { class: "quiet-text" }, "You: "), message.text),
+    message.kind === "follow_up" && el("p", { class: "meta spoken" }, icon("clock"), "Follow-up"),
     message.source === "voice" && el("p", { class: "meta spoken" }, icon("mic"), "Spoken"),
     el("div", { class: "answer", "data-key": "answer" }, text ? prose(text) : null),
     open && progress(message),
@@ -62,6 +63,7 @@ function stream(conv) {
       const own = conv.jobs.find((j) => j.id === message.job_id && !seen.has(j.id));
       if (own) { seen.add(own.id); list.push(jobCard(own)); }
     }
+    if (message.kind === "follow_up" && message.state === "completed" && !message.reply) continue; // it found nothing to tell
     list.push(turnView(message, jobs));
   }
   conv.jobs.filter((j) => !seen.has(j.id)).forEach((j) => list.push(jobCard(j)));

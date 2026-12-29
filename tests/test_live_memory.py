@@ -174,7 +174,9 @@ def test_a_coding_job_never_sees_personal_memory(live):
     assert "Likes tea" in prompt(live, text) and "Postgres" in prompt(live, text)
     live.finished(coding(live, f"{text}, in a job", "no-memory-1")["id"])
     # The report about the job goes to JARVIS itself, who may know the person. The worker may not.
-    worker = [json.dumps(r) for r in requests(live, f"{text}, in a job") if "[JARVIS job report]" not in str(r)]
+    worker = [
+        json.dumps(r) for r in requests(live, f"{text}, in a job") if "[JARVIS job report]" not in str(r)
+    ]
     assert worker and not any("Likes tea" in seen or "Postgres" in seen for seen in worker)
 
 
