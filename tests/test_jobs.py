@@ -264,7 +264,8 @@ async def test_a_runner_shares_approval_evidence_and_report(harness):
     job = errand.submit("one", authorized=False, conversation_id=cid)
     assert job["state"] == "awaiting_approval" and errand.submit("one", authorized=False)["id"] == job["id"]
     [approval] = await harness.get("/approvals")
-    await harness.post(f"/approvals/{approval['id']}", approve=True)
+    assert approval["risk"]["level"] == "unclear" and "copy" not in " ".join(approval["consequences"])
+    await harness.approve(approval)
     errand.gate.set()
     done = await harness.until(f"/jobs/{job['id']}", DONE)
     assert (done["state"], done["outcome"], errand.started) == ("succeeded", "Errand done", [1])

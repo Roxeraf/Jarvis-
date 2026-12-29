@@ -25,6 +25,7 @@ dev = [
     "cryptography>=45",
     "certifi>=2026.11.20",
     "truststore>=0.10.5",
+    "axe-playwright-python>=0.1.10",
 ]
 
 [build-system]

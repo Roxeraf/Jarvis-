@@ -279,6 +279,10 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             )
         # Otherwise Hermes refuses the screen of this machine, because its terminal runs in a sandbox.
         settings["bot_desktop.placement"] = "gateway" if context.computer_use else "auto"
+        # Bounded Mode belongs to the start of the driver. It can only take rights away, and questions stay.
+        manifest = context.computer_use_manifest
+        settings["computer_use.permission_mode"] = "bounded" if manifest else "standard"
+        settings["computer_use.capability_manifest"] = str(manifest or "")
         for key, value in settings.items():
             _hermes(config, name, "config", "set", key, value)
         own = bool(os.environ.get("JARVIS_CHROMIUM"))
@@ -397,6 +401,7 @@ async def _doctor(config: Config) -> bool:
                 + (f"connected, version {status['version']}" if status["connected"] else status["error"])
                 + (", locked: no model and no login" if context.locked else "")
                 + (", may use your screen and programs after asking" if context.computer_use else "")
+                + (", in Bounded Mode" if context.computer_use_manifest else "")
             )
         for worker in await jarvis.worker_status():
             print(

@@ -76,7 +76,8 @@ async def test_hermes_can_choose_and_explain_a_route(routed, hermes):
     await routed.reply(cid)
     assert sent["state"] and [a.status_code for a in answers] == [409, 202]
     [approval] = await routed.get("/approvals")
-    assert approval["payload"]["worker"] == "simulated" and approval["payload"]["reason"] == "It is small"
+    assert {"label": "Done by", "value": "simulated"} in approval["target"]
+    assert approval["reason"] == "It is small"
 
 
 async def test_the_daily_limit_holds_and_nothing_else_takes_over(harness):

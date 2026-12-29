@@ -94,8 +94,12 @@ class HermesTasks:
         run_id = run["run_id"]
         store.update_job(jid, worker_session=run_id)
 
-        async def ask(_client: HermesClient, run_id: str, control: dict) -> None:
-            await self.engine.chat.surface(conversation, run_id, control)
+        approvals = self.engine.chat.approvals
+
+        async def ask(_client: HermesClient, run_id: str, controls: list[dict]) -> None:
+            approvals.reconcile(run_id, controls)
+            for control in controls:
+                await self.engine.chat.surface(conversation, run_id, control)
 
         log, error = Output(), None
         try:
@@ -109,7 +113,7 @@ class HermesTasks:
         except HermesError as exc:
             run, error = {}, f"The Hermes run was lost: {exc}"
         finally:
-            store.expire_approvals("hermes", f"{run_id}:")
+            approvals.reconcile(run_id, [])
             await asyncio.shield(self.hermes.stop(client, run_id))
 
         after = await asyncio.to_thread(snapshot, folder)

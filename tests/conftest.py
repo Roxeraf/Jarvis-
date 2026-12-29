@@ -44,6 +44,7 @@ class FakeHermes:
         self.runs: dict[str, dict] = {}
         self.keys: dict[str, str] = {}
         self.requests: list[dict] = []
+        self.answers: list[str] = []  # to questions about approvals
         self.brain = self.default_brain
 
     async def default_brain(self, body: dict, run: dict) -> str:
@@ -94,6 +95,7 @@ class FakeHermes:
         if action == "approval":
             run["pending_controls"] = []
             run["choice"] = body
+            self.answers.append(body["choice"])
         return httpx.Response(200, json={k: v for k, v in run.items() if k != "task"})
 
 
@@ -196,6 +198,18 @@ class Harness:
         response = await self.http.get(f"/api/v1{path}")
         assert response.status_code == expect, response.text
         return response.json()
+
+    async def approve(self, approval: dict, expect: int = 200, **extra) -> dict:
+        path = f"/approvals/{approval['id']}"
+        return await self.post(path, expect, approve=True, digest=approval["digest"], **extra)
+
+    async def approval(self, limit: float = 10) -> dict:
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            if waiting := await self.get("/approvals"):
+                return waiting[0]
+            await asyncio.sleep(0.02)
+        raise AssertionError("nobody asked")
 
     async def conversation(self, context: str = "private", **extra) -> str:
         return (await self.post("/conversations", 201, context=context, **extra))["id"]
