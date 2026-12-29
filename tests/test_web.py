@@ -1,11 +1,14 @@
 """The web client in a real browser, on top of the same scripted Hermes as the other tests."""
 
 import asyncio
+import json
 import os
 import re
 
 import pytest
 import uvicorn
+
+import jarvis.memory
 
 from .conftest import TOKENS
 from .test_approvals import ACCESS, Asking, job_waiting, send_to, step
@@ -326,7 +329,7 @@ SMALL = """() => [...document.querySelectorAll('button, a[href], input, select, 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("device", [PHONE, DESKTOP], ids=["phone", "desktop"])
-async def test_every_view_is_accessible_and_fits(web, theme, device):
+async def test_every_view_is_accessible_and_fits(web, remembered, theme, device):
     axe = pytest.importorskip("axe_playwright_python.async_playwright").Axe()
     done = await web.harness.job("Add a file")
     await web.harness.until(f"/jobs/{done['id']}", ("succeeded",))
@@ -359,6 +362,7 @@ async def test_every_view_is_accessible_and_fits(web, theme, device):
         f"job/{done['id']}",
         "project/demo",
         "history",
+        "memory",
         "system",
     ):
         await page.goto(f"{web.url}#/{where}")
@@ -374,3 +378,100 @@ async def test_every_view_is_accessible_and_fits(web, theme, device):
     await expect(page.locator("#login")).to_be_visible()
     await check("sign-in")
     assert problems == []
+
+
+# -- memory ----------------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def remembered(monkeypatch, hermes):
+    """A memory with invented entries, as the plugin of Hermes would show them."""
+    state = {
+        "profile:a": "Name: Ada.",
+        "fact:1:1": "Ada is learning Italian.",
+        "fact:2:2": "Ada may prefer mornings.",
+    }
+    source = {"fact:1:1": "said", "fact:2:2": "inferred"}
+
+    async def run(command, home, *args, stdin="", limit=60):
+        request = json.loads(stdin)
+        entry = request.get("id")
+        if home.name != "private":
+            return 'JARVIS-MEMORY {"entries": [], "limits": {}, "more": false}'
+        if entry and entry not in state:
+            return 'JARVIS-MEMORY {"error": "This entry changed or is gone. Load the list again", "code": "changed"}'
+        if request["do"] == "edit":
+            del state[entry]
+            state["fact:1:9"], source["fact:1:9"] = request["text"], "said"
+        if request["do"] == "delete":
+            del state[entry]
+        rows = [
+            {
+                "id": key,
+                "kind": key.split(":")[0],
+                "text": text,
+                "source": source.get(key),
+                "recorded_at": "2026-12-29",
+            }
+            for key, text in state.items()
+        ]
+        limits = {"profile": {"used": 10, "limit": 1375}}
+        return "JARVIS-MEMORY " + json.dumps({"entries": rows, "limits": limits, "more": False})
+
+    monkeypatch.setattr(jarvis.memory, "hermes_cli", run)
+    hermes.cron["0"] = {
+        "id": "0", "name": "jarvis conv_0123456789abcdef 0123456789abcdef", "script": "jarvis_clock.py",
+        "prompt": "Check the oven", "schedule": {"kind": "once"}, "next_run_at": "2030-01-01T09:00:00+00:00",
+    }  # fmt: skip
+    return state
+
+
+async def test_the_person_sees_corrects_and_deletes_memory(web, remembered):
+    page = await web.open("memory")
+    view = page.locator("#view")
+    await expect(view).to_contain_text("Ada is learning Italian.")
+    await expect(view).to_contain_text("A guess of JARVIS")
+    await expect(view).to_contain_text("Check the oven")
+    await button(page, "Correct: Ada is learning Italian.").click()
+    await page.fill("#m-text", "Ada is learning Greek.")
+    await web.harness.conversation()  # something else happens meanwhile, and the text stays
+    await asyncio.sleep(0.4)
+    await expect(page.locator("#m-text")).to_have_value("Ada is learning Greek.")
+    await button(page, "Save").click()
+    await expect(view).to_contain_text("Ada is learning Greek.")
+    await button(page, "Forget: Ada may prefer mornings.").click()
+    await button(page, "Not now").click()
+    assert "fact:2:2" in remembered
+    await button(page, "Forget: Ada may prefer mornings.").click()
+    await button(page, "Forget").click()
+    await expect(view).not_to_contain_text("mornings")
+    remembered["profile:b"] = remembered.pop("profile:a")  # JARVIS changed it in the meantime
+    await button(page, "Correct: Name: Ada.").click()
+    await page.fill("#m-text", "Name: Eve.")
+    await button(page, "Save").click()
+    await expect(page.locator("#toast")).to_contain_text("changed or is gone")
+    await expect(view).to_contain_text("Name: Ada.")
+    await button(page, "Cancel: Check the oven").click()
+    await expect(view).not_to_contain_text("oven")
+    if folder := os.environ.get("JARVIS_SHOTS"):
+        await page.screenshot(path=f"{folder}/memory-phone.png")
+    await page.locator("#top").get_by_role("button", name="Conversations and projects").click()
+    await page.locator("#drawer").get_by_role("radio", name="Business").click()
+    await expect(view).to_contain_text("Nothing yet.")
+    await expect(view).not_to_contain_text("Ada")
+
+
+async def test_a_silent_follow_up_leaves_no_trace(web, hermes):
+    cid = await web.harness.conversation()
+
+    async def silent(body, run):
+        return "[SILENT]" if "check" in body["input"] else "Your oven is hot."
+
+    hermes.brain = silent
+    for text in ("check", "tell"):
+        conversation = web.harness.jarvis.store.conversation(cid)
+        web.harness.jarvis.chat.send(
+            conversation, text, f"followup:{text}", kind="follow_up", source="follow_up"
+        )
+    page = await web.open(f"c/{cid}")
+    await expect(page.locator(".answer")).to_have_text(["Your oven is hot."])

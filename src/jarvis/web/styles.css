@@ -145,6 +145,9 @@ a.row:hover .row-title { text-decoration: underline; text-underline-offset: 3px;
 .row-main { flex: 1; min-width: 0; display: grid; } .row-title { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: .9375rem; line-height: 1.4; }
 .row > .meta { flex: 0 1 auto; text-align: right; overflow-wrap: anywhere; }
 .row .meta { overflow-wrap: anywhere; }
+/* A long entry gets the whole width of a phone, and its buttons stand below. */
+.row.entry { flex-wrap: wrap; } .row.entry .row-main { flex: 1 1 18rem; }
+a.row-main { min-height: 44px; align-content: center; text-decoration: none; } .remember { gap: .5rem; }
 .row > .icon:last-child { width: 1rem; color: var(--soft); }
 .row.care > .icon:first-child { color: var(--care); } .row.calm > .icon:first-child { color: var(--ice); }
 .facts { display: grid; gap: .45rem; }

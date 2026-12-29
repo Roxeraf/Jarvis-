@@ -44,6 +44,7 @@ class FakeHermes:
         self.runs: dict[str, dict] = {}
         self.keys: dict[str, str] = {}
         self.requests: list[dict] = []
+        self.cron: dict[str, dict] = {}
         self.answers: list[str] = []  # to questions about approvals
         self.brain = self.default_brain
 
@@ -70,6 +71,10 @@ class FakeHermes:
             names = ("run_submission", "run_status", "run_events_sse", "run_stop", "run_steer")
             features = {**dict.fromkeys(names, True), "runs_idempotency": {"durable": True}}
             return httpx.Response(200, json={"features": features})
+        if path == "/api/jobs":
+            return httpx.Response(200, json={"jobs": list(self.cron.values())})
+        if path.startswith("/api/jobs/") and request.method == "DELETE":
+            return httpx.Response(200, json={"ok": bool(self.cron.pop(path.split("/")[3], None))})
         if path == "/v1/runs":
             key = request.headers["Idempotency-Key"]
             if key not in self.keys:

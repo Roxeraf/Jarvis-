@@ -4,6 +4,7 @@ import { api, day, elsewhere, label, loadAll, loadConversation, loadJob, loadSta
 import { attempt, say, toast } from "./pieces.js";
 import { flush, onTalk, paintLive, startCall, talkView } from "./talk.js";
 import { approvalsView, onDecision } from "./approvals.js";
+import { leaveMemory, memoryView, onMemory } from "./memory.js";
 import { activityView, historyView, jobView, onWork, panel, projectView, systemView } from "./work.js";
 
 const wide = matchMedia("(min-width: 60rem)");
@@ -80,6 +81,7 @@ async function go() {
     try { await loadJob(id); } catch (error) { toast(error.message); location.hash = "#/activity"; return; }
     if (state.job && state.job.context !== state.context) setContext(state.job.context);
   } else state.job = null;
+  leaveMemory(); // the page reads it anew each time, because JARVIS may have learned something
   if (name === "system") loadStatus().then(render, () => {});
   render(true);
 }
@@ -127,6 +129,7 @@ function sidebar(place) {
         el("a", { href: `#/project/${p.slug}`, "data-key": p.slug, "aria-current": name === "project" && id === p.slug && "page" }, p.name))),
       groups(mine(state.conversations)).map(([title, rows]) => el("section", { "data-key": title }, el("h2", {}, title), rows.map((c) =>
         el("a", { href: `#/c/${c.id}`, "data-key": c.id, "aria-current": name === "talk" && state.conv?.id === c.id && "page" }, c.title || "New conversation"))))),
+    el("a", { class: "side-end", href: "#/memory", "aria-current": name === "memory" && "page" }, "Memory", icon("memory")),
     el("a", { class: "side-end", href: "#/system", "aria-current": name === "system" && "page" }, el("span", { class: `dot ${mark}` }), text, icon("gear"))];
 }
 function heading(name) {
@@ -163,7 +166,7 @@ function render(moved = false) {
   fill($("panel"), extra ? panel() : []);
   fill($("tabs"), tabs(name));
   const old = view.querySelector(".stream"), pinned = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
-  const views = { talk: talkView, approvals: () => approvalsView(switchTo), activity: activityView, job: jobView, history: historyView, system: () => systemView(signOut), project: () => projectView(id, fresh) };
+  const views = { talk: talkView, approvals: () => approvalsView(switchTo), activity: activityView, job: jobView, history: historyView, memory: memoryView, system: () => systemView(signOut), project: () => projectView(id, fresh) };
   view.dataset.view = name;
   fill(view, views[name]?.() ?? talkView());
   const stream = view.querySelector(".stream");
@@ -178,7 +181,7 @@ function render(moved = false) {
   const waiting = state.approvals.length;
   document.title = `${waiting ? `(${waiting}) ` : ""}JARVIS`;
 }
-onTalk(render); onDecision(render); onWork(render);
+onTalk(render); onDecision(render); onWork(render); onMemory(render);
 
 // -- start -----------------------------------------------------------------------------------------------------------------
 

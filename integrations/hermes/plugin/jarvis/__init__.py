@@ -1,4 +1,4 @@
-"""Hermes tools that hand development work to the JARVIS gateway.
+"""Hermes tools that hand development work to the JARVIS gateway, and the rules for its memory (memory.py).
 
 The gateway owns every guarantee: which projects are approved, whether a job needs the person's
 approval, and that one request creates one job. This plugin only forwards calls. Its token cannot
@@ -13,6 +13,10 @@ import urllib.request
 from urllib.parse import quote
 
 from hermes_sdk import Plugin, SetupContext, ToolCall, ToolError
+from hermes_sdk.hooks import ModifyArgs, ToolBlock, tool
+from hermes_sdk.middleware import BlockRequest, ReplaceRequest, llm_request
+
+from . import memory
 
 plugin = Plugin()
 _services = None
@@ -135,3 +139,52 @@ def jarvis_steer_job(job_id: str, guidance: str) -> dict:
 def jarvis_cancel_job(job_id: str) -> dict:
     """Cancel a job. Only call this when the person asked to stop that job."""
     return _call("POST", f"/jobs/{quote(job_id, safe='')}/cancel", {})
+
+
+@plugin.tool(toolset="jarvis", summary="Remind or follow up later")
+def jarvis_follow_up(
+    ctx: ToolCall, action: str, when: str = "", text: str = "", times: int = 0, follow_up_id: str = ""
+) -> dict:
+    """Come back to something later in this conversation, or see and remove what is planned.
+
+    `action` is `add`, `list` or `remove`. Add one only when the person asked for it or agreed to it. `text`
+    says what to do then, complete enough to be understood without this chat. `when` is one of: `in 2h`,
+    `in 3d`, `today 18:00`, `tomorrow 09:00`, `2027-01-31 09:00`, `every 6h`, `every 2d`, `every day 09:00`,
+    `every weekday 09:00`, `every monday 09:00`. What repeats needs `times`: it ends after that many. For a
+    check, write into `text` when to speak up and when to stop. The answer names the time now and the next
+    one. Tell the person that time, and correct it if it is not what they meant.
+    """
+    if action == "list":
+        return _call("GET", "/follow-ups")
+    if action == "remove":
+        return _call("DELETE", f"/follow-ups/{quote(follow_up_id, safe='')}")
+    if action != "add":
+        return ToolError("action must be add, list or remove")
+    body = {"session_id": ctx.conversation_id or ctx.session_id, "alt_session_id": ctx.session_id}
+    return _call("POST", "/follow-ups", {**body, "when": when, "text": text, "times": times})
+
+
+def _answering(sessions: list[str]) -> bool:
+    """The gateway knows whether one of these sessions answers a message from the person right now."""
+    answer = _call("POST", "/answering", {"session_ids": sessions})
+    return isinstance(answer, dict) and answer.get("answering") is True
+
+
+@plugin.on(tool.before_call)
+def guard_memory(ctx, event) -> ToolBlock | None:
+    return memory.guard(event, _answering)
+
+
+@plugin.on(tool.edit_args)
+def name_the_origin(ctx, event) -> ModifyArgs | None:
+    return memory.name_the_origin(event)
+
+
+@plugin.middleware(llm_request)
+def keep_memory_out_of_jobs(ctx, event) -> ReplaceRequest | BlockRequest | None:
+    return memory.keep_out_of_jobs(event)
+
+
+plugin.cli_command("jarvis-memory", "Read and change what JARVIS remembers (used by `jarvis memory`)")(
+    memory.command
+)

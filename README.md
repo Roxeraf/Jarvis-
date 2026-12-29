@@ -43,6 +43,9 @@ uv run jarvis doctor                # in a second terminal
 5. Codex reviews the change if the project names it as reviewer. Then Hermes judges the evidence.
 6. Your repository gets a branch `jarvis/<job id>`. Nothing is merged or pushed for you.
 
+JARVIS remembers what you tell it, and you can read, correct and delete all of it on the page "Memory" or with
+`jarvis memory`. It also comes back to things that you agreed on, such as a reminder.
+
 A job counts as verified only if the tests passed on the recorded commit, a configured reviewer approved, and
 Hermes accepted. What a worker says about its own work is stored but decides nothing.
 
@@ -57,6 +60,6 @@ Hermes accepted. What a worker says about its own work is stored but decides not
 
 ```sh
 uv run pytest                                                             # no account needed
-JARVIS_TEST_HERMES=$(command -v hermes) uv run pytest tests/test_live_hermes.py   # with a real Hermes; JARVIS_CHROMIUM=<path> adds the browser
+JARVIS_TEST_HERMES=$(command -v hermes) uv run pytest tests/test_live_hermes.py tests/test_live_memory.py   # with a real Hermes; JARVIS_CHROMIUM=<path> adds the browser
 uv run ruff check . && uv run ruff format --check .
 ```
