@@ -1,5 +1,5 @@
 name: jarvis
-version: 0.1.0
+version: 0.2.0
 description: Lets Hermes start, follow, steer and cancel durable JARVIS development jobs.
 author: JARVIS
 requires_env:

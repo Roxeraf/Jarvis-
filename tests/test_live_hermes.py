@@ -278,7 +278,7 @@ def test_programs_are_only_used_with_approval(live):
     try:
         cid = live.post("/conversations", context="private")["id"]
 
-        def ask(approve: bool | None, *titles: str, **arguments) -> str:
+        def ask(approve: bool | None, *titles: str, whole_chat: bool = False, **arguments) -> str:
             sent = live.post(
                 f"/conversations/{cid}/messages",
                 text=use("computer_use", **arguments),
@@ -287,7 +287,7 @@ def test_programs_are_only_used_with_approval(live):
             for title in titles:
                 [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
                 assert title in question["title"] + question["detail"], question
-                live.post(f"/approvals/{question['id']}", approve=bool(approve))
+                live.post(f"/approvals/{question['id']}", approve=bool(approve), whole_chat=whole_chat)
             return live.answer(cid, sent["id"])
 
         time.sleep(1)
@@ -301,6 +301,9 @@ def test_programs_are_only_used_with_approval(live):
             or "BLOCKED" in refused
         )
         ask(True, "type 'hello'", action="type", text="hello")
+        ask(True, "type 'again'", whole_chat=True, action="type", text="again")
+        ask(None, action="type", text="more")  # the same kind needs no further question, another one does
+        ask(False, "key 'return'", action="key", keys="return")
         assert not live.get("/approvals")
     finally:
         window.kill()

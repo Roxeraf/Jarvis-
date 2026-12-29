@@ -335,12 +335,14 @@ async def _doctor(config: Config) -> bool:
         good, detail = check(again=True)
         print(f"JARVIS {__version__}, configuration {config.home / 'config.toml'}")
         print(f"  Isolation: {detail if good else 'not working, no job can run. ' + detail}")
-        for name in config.contexts:
+        for name, context in config.contexts.items():
             status = await jarvis.hermes_status(name)
             good &= status["connected"]
             print(
                 f"  Hermes {name}: "
                 + (f"connected, version {status['version']}" if status["connected"] else status["error"])
+                + (", locked: no model and no login" if context.locked else "")
+                + (", may use your screen and programs after asking" if context.computer_use else "")
             )
         for worker in await jarvis.worker_status():
             print(
