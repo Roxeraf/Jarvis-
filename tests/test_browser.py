@@ -475,7 +475,9 @@ def form(monkeypatch, tmp_path):
         return {"structuredContent": seen.read, "isError": False}
 
     target = {"pid": 1, "window_id": 10}
-    session = types.SimpleNamespace(call_tool=call, supports_input_value=lambda *_: False)
+    session = types.SimpleNamespace(
+        call_tool=call, supports_input_value=lambda *_: False, _transport_generation=1
+    )
     request = {**target, "session": "hermes-1", "max_elements": 200}
     seen.backend = types.SimpleNamespace(
         notebook=types.SimpleNamespace(target=target, elements=[]),
@@ -515,8 +517,12 @@ def test_filling_a_form_by_position_needs_no_question(form):
     ]
     assert not any(screen_rules.needs_person(step, "Notes", "Ideas") for step in named)
     # A look under another name leaves the numbers valid that the model has.
-    assert {request["session"] for request in form.requests} == {"jarvis-look"}
+    assert {request["session"] for request in form.requests} == {"hermes-1-look-1"}
     assert form.requests[0]["include_screenshot"] is True
+    # In the driver a name belongs to one connection, and other conversations have theirs open as well.
+    form.backend._session._transport_generation = 2
+    form.steps(title)
+    assert form.requests[-1]["session"] == "hermes-1-look-2"
 
 
 def test_a_button_by_position_is_judged_by_its_name(form):

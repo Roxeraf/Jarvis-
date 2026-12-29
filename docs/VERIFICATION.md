@@ -151,19 +151,21 @@ the end of a 30-minute permission were not checked.
 
 On 29 December 2026 JARVIS solved 27 practice tasks in the browser and 36 in a practice form on the screen of the Mac, all
 of them correctly. The numbers, the limits and how to repeat them are in [benchmarks/README.md](../benchmarks/README.md).
-With the approvals since PR 8 the same desktop tasks passed on Linux with a scripted model, with one question each.
+The finished version, with the approvals since PR 8, the memory and larger steps, then solved 18 of 19 desktop runs there,
+with one question each. The wrong entry had one space too many, and JARVIS did not notice it. The instructions were corrected
+after that, and the last 10 of these runs were right. Names for clicks at a bare position work on Linux and on the Mac, with the
+real Hermes and a scripted model.
 
 ## Not verified
 
-- Whether a real model keeps the character, stores the right things with the right origin, and stays silent when a follow-up finds
-  nothing. No real model has run with the new instructions yet.
-- Identity, memory and follow-ups on the Mac, and a spoken follow-up in a real call.
+- Whether a real model keeps the character over many conversations, stores the right things with the right origin, and stays silent
+  when a follow-up finds nothing. On the Mac only the few checks listed above ran.
+- A spoken follow-up in a real call.
 - Background tasks with a real model. Forms on real websites, and clicking in a real program other than the practice form.
-- The lines on larger steps inside of the final `SOUL.md`, and the approvals since PR 8, with a real model on the screen.
-- Names for clicks at a bare position on macOS. On Linux they work with the real Hermes and a scripted model.
+- Names for clicks at a bare position with a real model. It used the numbers of the controls in all of the last 19 runs.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
-- How reliably a real model words tasks and judges evidence. There are six real jobs so far, and 63 short measured tasks.
+- How reliably a real model words tasks and judges evidence. There are six real jobs so far, and 82 short measured tasks.
 - Phone access through a private network, a call with a real microphone, and Windows.
 
 ## Known limits

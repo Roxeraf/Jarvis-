@@ -203,7 +203,8 @@ Docker socket.
   the page of JARVIS itself (`screen_rules.py`). To name a button, the plugin reads what Hermes knows about the window
   at that moment. Hermes has no interface for this. If the names are missing, you are asked.
 - A click at a bare position gets the name of the control that lies there. For that the plugin looks at the window again,
-  right before the question. There is no name, and you are asked, if the list of controls is not complete, a menu or
+  right before the question. There is no name, and you are asked, if the list of controls is not complete (on
+  macOS the plugin compares the driver's counts, as Hermes does, because the driver never says that it is), a menu or
   dialog is open, the window moved, or two controls lie across each other. Hermes asks about all steps of a call before it
   does the first one. So a later position only gets a name if the steps before it fill in text fields, and if it is a
   field or a checkbox itself. A button in such a later place always leads to a question.

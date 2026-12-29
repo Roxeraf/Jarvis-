@@ -214,10 +214,12 @@ def _overlap(a: tuple, b: tuple | None) -> bool:
 def look_again(backend) -> dict:
     """The window as it is now, on the same scale as the picture that the model saw.
 
-    Under a name of its own, because a second look would make the numbers of the first one invalid.
+    Under a name of its own, because a second look would make the numbers of the first one invalid. And under another
+    one for each conversation: on macOS all of them share one driver, and there a name belongs to one connection.
     """
     request, bounds = backend._snapshot_read
-    request = {**request, "session": "jarvis-look", "max_elements": 2000, "include_screenshot": True}
+    name = f"{request['session']}-look-{backend._session._transport_generation}"
+    request = {**request, "session": name, "max_elements": 2000, "include_screenshot": True}
     if backend._session.supports_input_value("get_window_state", "timeout_ms", 1500):
         request["timeout_ms"] = 1500
     answer = backend._session.call_tool("get_window_state", request)

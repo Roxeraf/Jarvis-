@@ -1,0 +1,4 @@
+suite,task,way,success,repeat,seconds,model_calls,tool_calls,tool_errors,input_tokens,cached_tokens,output_tokens,reasoning_tokens,asked,auto_answered,model,system,hermes,jarvis
+desktop,form-two,points,True,0,17.7,6,5,0,104416,83584,459,0,1,18,scripted,Darwin arm64,1.1.2 d8778557d3,8d60690b5b+
+desktop,form-one,points,True,0,7.8,4,3,0,64187,46208,268,0,1,9,scripted,Darwin arm64,1.1.2 d8778557d3,8d60690b5b+
+desktop,form-urgent,points,True,0,8.2,4,3,0,64635,46400,270,0,1,10,scripted,Darwin arm64,1.1.2 d8778557d3,8d60690b5b+

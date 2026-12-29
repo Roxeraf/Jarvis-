@@ -87,7 +87,8 @@ What follows from them:
   file differ.
 
 After these measurements JARVIS learned to name the control at a bare position (`docs/ARCHITECTURE.md`). A script that
-clicks like the model did (`--way points`) shows the difference, on Linux with the real Hermes and no real model:
+clicks like the model did (`--way points`) shows the difference, with the real Hermes and no real model. "Before" ran on
+Linux, "now" on Linux and on the Mac, with the same numbers on both:
 
 | Task | Questions before | Questions now | Steps that JARVIS answered itself, before and now |
 | --- | --- | --- | --- |
@@ -96,7 +97,21 @@ clicks like the model did (`--way points`) shows the difference, on Linux with t
 | form-two | 11 | 1 | 8, 18 |
 
 The one question that is left asks for the use of the computer. The real model on the Mac needed the same 6, 7 and 11
-questions in the runs in which it worked this way. The new version has not run on the Mac yet.
+questions in the runs in which it worked this way. Two faults showed only on the Mac, both are corrected in these numbers:
+its driver never calls a list of controls complete, and it lets only one conversation at a time use a name for a look.
+
+The finished instructions, with the approvals of PR 8 and the memory of PR 9, then ran on the Mac with the real model
+(`--way today`):
+
+| Version | Right | Model calls | Input tokens | Seconds | Questions |
+| --- | --- | --- | --- | --- | --- |
+| `6af537d` | 8/9 | 6 | 96,356 | 32.1 | 1 in each run |
+| `8d60690` | 10/10 | 6 | 96,322 | 25.7 | 1 in each run |
+
+- In the wrong run the model tried to tick a box with Tab and space. The space ended up in the title, and JARVIS reported
+  success. Since `8d60690` the instructions say to tick boxes by number and to check every field at the end. The six
+  runs of that task (`form-urgent`) after it were right. That is a good sign for one rare mistake, but no proof.
+- The model never clicked at a bare position in these 19 runs. So only the script has tested the names for them.
 
 What limits them:
 
