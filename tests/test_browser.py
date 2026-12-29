@@ -190,6 +190,33 @@ def test_the_proxy_works_inside_of_hermes(tmp_path):
     thread.join(5)
 
 
+def test_a_silent_website_does_not_block_the_others(through, monkeypatch, tmp_path):
+    def website():
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # what Hermes' gateway puts in its place
+        context.load_verify_locations(cadata=through.website.pem.decode())
+        return context
+
+    silent, normal = socket.create_server(("127.0.0.1", 0)), web_proxy.public_address
+    monkeypatch.setattr(web_proxy, "website", website)
+    monkeypatch.setattr(
+        web_proxy,
+        "public_address",
+        lambda host, port: silent.getsockname() if host == "silent.example" else normal(host, port),
+    )
+    through.proxy.close()
+    through.path += "2"
+    through.proxy = web_proxy.WebProxy(Path(through.path), tmp_path, lambda: False)
+    get = b"GET / HTTP/1.1\r\n\r\n"
+    waiting = threading.Thread(target=through.send, args=[get], kwargs={"tls": "silent.example"})
+    waiting.start()
+    held, _ = silent.accept()
+    assert held.recv(1)  # the proxy now waits for an answer
+    assert b"HTTP/1.1 " in through.send(get, tls="site.example")
+    held.close()
+    waiting.join(5)
+    silent.close()
+
+
 def test_a_false_website_is_refused(through):
     # The certificate of the server names site.example only.
     assert b"no safe connection" in through.send(b"GET / HTTP/1.1\r\n\r\n", tls="other.example")

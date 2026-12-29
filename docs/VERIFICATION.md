@@ -89,6 +89,12 @@ real Claude Code in the sandbox    -            1 passed
 
 The Mac ran the commit before the last change to the screen rules. The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
 
+On the Mac, commit `70beb83` could not open any https website: Hermes replaces Python's class for encrypted
+connections while its gateway runs, and the tests before had not loaded a real https website inside of it. The version
+was taken back there. With the fix, Wikipedia, python.org and a news page loaded inside of the real gateway on the Mac
+in about 2 seconds each, an expired certificate was refused, and a form was held back (scripted model). The numbers
+above are from before this fix. `JARVIS_TEST_INTERNET=1` adds a live test for it, which needs the internet.
+
 ## Not verified
 
 - Background tasks and forms in the browser with a real model. Clicking in a real program on macOS.
