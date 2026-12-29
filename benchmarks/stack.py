@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 
 HERE = Path(__file__).resolve().parent
+LEARNED = ("skills", "memories")  # what Hermes writes for later conversations
 SCREEN_QUESTION = "May JARVIS use your computer in this chat?"
 
 
@@ -74,6 +75,7 @@ class Stack:
             shutil.copytree(HERE / "guard", self.hermes_home / "plugins" / "jarvis-bench")
             self.cli("hermes", "private", "plugins", "enable", "jarvis-bench")
         self.soul = (self.hermes_home / "SOUL.md").read_text("utf-8")
+        self.before = self.home / "learned-before"
         self.log = (self.home / "processes.log").open("ab")
         self.http = httpx.Client(
             base_url=f"http://127.0.0.1:{self.port}/api/v1",
@@ -81,6 +83,13 @@ class Stack:
             trust_env=False,
             timeout=20,
         )
+
+    def forget(self) -> None:
+        """Hermes improves its own skills and notes. A run must not profit from the runs before it."""
+        for name in LEARNED:
+            shutil.rmtree(self.hermes_home / name, ignore_errors=True)
+            if (self.before / name).is_dir():
+                shutil.copytree(self.before / name, self.hermes_home / name, symlinks=True)
 
     def cli(self, *args: str) -> str:
         done = subprocess.run(
@@ -111,6 +120,9 @@ class Stack:
                 time.sleep(0.3)
             else:
                 raise SystemExit(f"{name} did not start, see {self.home / 'processes.log'}")
+        for name in LEARNED:  # not earlier, because Hermes installs its own skills when it starts
+            if (self.hermes_home / name).is_dir():
+                shutil.copytree(self.hermes_home / name, self.before / name, symlinks=True)
 
     def close(self) -> None:
         for child in reversed(self.running.values()):

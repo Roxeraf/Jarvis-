@@ -50,6 +50,7 @@ def start_app(folder: Path) -> tuple[subprocess.Popen, Path]:
 def one(
     stack: Stack, suite: str, task: tasks.Task, way: str, scripted: bool, limit: float, scratch: Path
 ) -> dict:
+    stack.forget()
     # The two ways differ in these lines only. Hermes reads SOUL.md when a conversation starts.
     (stack.hermes_home / "SOUL.md").write_text(stack.soul + tasks.WAYS[way][suite], "utf-8")
     cid, folder = stack.conversation()
