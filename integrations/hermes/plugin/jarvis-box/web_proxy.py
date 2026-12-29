@@ -61,7 +61,8 @@ def public_address(host: str, port: int) -> tuple:
 
 
 def website() -> ssl.SSLContext:
-    """How this proxy checks the real website."""
+    """How this proxy checks the real website. New for each connection: inside of Hermes one slow website would
+    otherwise block the others."""
     context = ssl.create_default_context()
     context.load_verify_locations(certifi.where())
     return context
@@ -114,7 +115,9 @@ class Certificates:
                     + leaf.public_bytes(serialization.Encoding.PEM)
                     + self.pem
                 )
-                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                # Hermes replaces this class with one of truststore, which asks also a browser for a certificate.
+                original = next(kind for kind in ssl.SSLContext.__mro__ if kind.__module__ == "ssl")
+                context = original(ssl.PROTOCOL_TLS_SERVER)
                 try:
                     context.load_cert_chain(file)
                 finally:
@@ -178,7 +181,7 @@ class _Handler(socketserver.BaseRequestHandler):
             except (Refused, ValueError, IndexError) as exc:
                 text = f"JARVIS: {exc}\n".encode()
                 client.sendall(
-                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n"
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n"
                     + f"Content-Length: {len(text)}\r\n\r\n".encode()
                     + text
                 )
@@ -231,7 +234,7 @@ class _Handler(socketserver.BaseRequestHandler):
         try:
             server = socket.create_connection(address[:2], 20)
             if scheme == "https":
-                server = self.server.website.wrap_socket(server, server_hostname=host)
+                server = website().wrap_socket(server, server_hostname=host)
         except OSError as exc:
             raise Refused(f"no safe connection to {host}: {exc}") from exc
         with server:
@@ -250,7 +253,7 @@ class WebProxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
     def __init__(self, path: Path, keys: Path, may_send: Callable[[], bool]):
         super().__init__(str(path), _Handler)
-        self.certificates, self.website, self.may_send = Certificates(keys), website(), may_send
+        self.certificates, self.may_send = Certificates(keys), may_send
         self.not_sent: dict[str, None] = {}
         threading.Thread(target=self.serve_forever, daemon=True).start()
 

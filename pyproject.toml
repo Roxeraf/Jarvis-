@@ -24,6 +24,7 @@ dev = [
     "ruff>=0.8",
     "cryptography>=45",
     "certifi>=2026.11.20",
+    "truststore>=0.10.5",
 ]
 
 [build-system]

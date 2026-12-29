@@ -82,12 +82,17 @@ job Hermes named the download page as its source although it could not open it a
 
 ```
                                    Linux        Mac
-real Hermes 1.1.2, scripted model  16 passed    15 passed
-all other tests                    150 passed  140 passed
+real Hermes 1.1.2, scripted model  16 passed    16 passed
+all other tests                    151 passed  153 passed
 real Claude Code in the sandbox    -            1 passed
 ```
 
-The Mac ran the commit before the last change to the screen rules. The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+The 16 live tests on Linux belong to the commit before the fix below. The web test and the computer use test ran on Linux only, the test of the macOS kernel call on the Mac only. The real Claude Code run on the Mac belongs to an earlier commit of this version.
+
+On the Mac, commit `70beb83` could not open any https website: Hermes replaces Python's class for encrypted
+connections while its gateway runs, and the tests before had not loaded a real https website inside of it. The version
+was taken back there. With the fix, Wikipedia, python.org and a news page loaded inside of the real gateway on the Mac
+in 1 to 2 seconds each, an expired certificate was refused, and a form was held back (scripted model). `JARVIS_TEST_INTERNET=1` adds a live test for it, which needs the internet.
 
 ## Not verified
 
