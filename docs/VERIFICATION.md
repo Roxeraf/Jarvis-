@@ -30,8 +30,8 @@ Four words are used strictly:
 | --- | --- | --- |
 | Hermes opens pages, clicks and saves files with its browser | Real Hermes, real Chromium, scripted model, Linux and macOS | `test_the_browser_works_in_a_box_and_only_reaches_websites` |
 | The browser and its Python see no keys, no gateway, no home network | **Hostile program** through the same test, and rules | the same, `test_browser.py` |
-| Hermes sees the screen and types only after approval | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_programs_are_only_used_with_approval` |
-| The question names the button | Rules | `test_browser.py` |
+| Hermes sees and uses the screen only after the person agreed | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_the_person_agrees_once_before_programs_are_used` |
+| Serious steps are asked, harmless ones are not | Rules with examples in English and German, not a proof | `test_browser.py`, `test_chat.py` |
 | Hermes reads a website in its browser and saves a screenshot | **Real model**, Mac | By hand: the version on python.org was right, 1 minute |
 | Hermes sees the windows and types after approval on macOS | **Real model**, Mac | By hand. It could not start Safari, which led to `open_on_screen` |
 | Data leaves the browser only after the person agreed | **Hostile requests** against the real proxy, local website; the question with real Hermes, scripted model | `test_browser.py`, the live browser test |

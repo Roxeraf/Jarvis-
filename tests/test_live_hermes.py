@@ -281,20 +281,14 @@ def test_the_browser_works_in_a_box_and_only_reaches_websites(live):
 
 
 @pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")
-def test_programs_are_only_used_with_approval(live):
+def test_the_person_agrees_once_before_programs_are_used(live):
     window = subprocess.Popen(
-        ["xterm", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
+        ["xterm", "-class", "Notes", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
     )
     try:
         cid = live.post("/conversations", context="private")["id"]
 
-        def ask(
-            approve: bool | None,
-            *titles: str,
-            whole_chat: bool = False,
-            tool: str = "computer_use",
-            **arguments,
-        ):
+        def ask(approve: bool | None, *titles: str, tool: str = "computer_use", **arguments):
             sent = live.post(
                 f"/conversations/{cid}/messages",
                 text=use(tool, **arguments),
@@ -303,31 +297,23 @@ def test_programs_are_only_used_with_approval(live):
             for title in titles:
                 [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
                 assert title in question["title"] + question["detail"], question
-                live.post(f"/approvals/{question['id']}", approve=bool(approve), whole_chat=whole_chat)
+                live.post(f"/approvals/{question['id']}", approve=bool(approve))
             return live.answer(cid, sent["id"])
 
-        site = "https://example.com"
+        question = "May JARVIS use your computer"
         if sys.platform == "darwin":  # nothing opens on the screen of a person who runs the tests
-            asked = ask(False, f"{site} in Safari", tool="open_on_screen", app="Safari", url=site)
-            assert "opened" not in asked
-        assert (
-            "https://" in ask(None, tool="open_on_screen", url="file:///etc/passwd")
-            or sys.platform != "darwin"
-        )
+            assert "opened" not in ask(False, question, tool="open_on_screen", app="Safari")
         time.sleep(1)
-        assert "Letter" not in ask(False, "see your screen", action="list_windows")
-        assert "Letter" in ask(True, "see your screen", action="capture")
-        assert "Letter" in ask(None, action="list_windows")  # looking was approved for this conversation
-        refused = ask(False, "Letter", action="click", element=0)
-        assert (
-            "ok" not in refused.lower().split("error")[0]
-            and "denied" in refused.lower()
-            or "BLOCKED" in refused
-        )
-        ask(True, "type 'hello'", action="type", text="hello")
-        ask(True, "type 'again'", whole_chat=True, action="type", text="again")
-        ask(None, action="type", text="more")  # the same kind needs no further question, another one does
-        ask(False, "key 'return'", action="key", keys="return")
+        assert "Letter" not in ask(False, question, action="list_windows")
+        assert "Letter" in ask(True, question, action="capture")
+        assert "Letter" in ask(None, action="list_windows")
+        # The person agreed, so harmless steps need no further question.
+        for step in ({"action": "type", "text": "hello"}, {"action": "key", "keys": "return"}):
+            assert "error" not in ask(None, **step).lower()
+        assert "Letter" in ask(None, action="capture")
+        # Nobody can tell what a click at a bare position does.
+        refused = ask(False, "Program: Notes, window: Letter", action="click", coordinate=[5, 5])
+        assert "denied" in refused.lower() or "BLOCKED" in refused
         assert not live.get("/approvals")
     finally:
         window.kill()

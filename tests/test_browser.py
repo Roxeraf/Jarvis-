@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import importlib
 import importlib.util
-import json
 import socket
 import ssl
 import sys
@@ -17,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from jarvis.chat import _name_the_button
+from jarvis import screen_rules
+from jarvis.chat import _on_screen
 
 PLUGIN = Path(__file__).parents[1] / "integrations" / "hermes" / "plugin" / "jarvis-box"
 
@@ -181,32 +181,83 @@ def test_hermes_names_the_websites_that_it_sends_to():
     assert browser.asks_to_send("b", code) == ["forms.example.org"]
 
 
-def test_a_question_about_a_click_names_the_button(tmp_path):
+def test_what_a_step_means_comes_from_hermes_itself(tmp_path, monkeypatch):
+    rows = [{"index": 1, "role": "button", "label": "Send\nnow"}, {"index": 2, "role": "button", "label": ""}]
+    here, other = {"pid": 1, "window_id": 10}, {"pid": 2, "window_id": 20}
+    windows = [{**here, "app": "Mail", "title": "New letter"}, {**other, "app": "Notes", "title": "Ideas"}]
+    book = types.SimpleNamespace(target=here, elements=rows)
+    backend = types.SimpleNamespace(notebook=book, _last_target=here)
+    inside = types.SimpleNamespace(_backends={"s": backend}, _scoped_sid=lambda name: name)
+    monkeypatch.setitem(sys.modules, "tools", types.ModuleType("tools"))
+    package = types.ModuleType("tools.computer_use")
+    package.tool, package.observation = inside, types.SimpleNamespace(inventory=lambda *_: windows)
+    monkeypatch.setitem(sys.modules, "tools.computer_use", package)
     file = tmp_path / "screen.json"
-    assert _name_the_button("click element #2", file) == "click element #2"
-    text = (
-        "capture mode=som 900x700 app=Mail window='New \u201cletter\u201d'\n2 interactable element(s):\n"
-        "  #0 window 'New letter' @ (0, 0, 9, 9)\n  #2 button \"Don't send\" @ (1, 2, 3, 4)\n"
-    )
-    for result in (
-        json.dumps({"app": "Mail", "summary": text}),
-        {"_multimodal": True, "content": [{"type": "text", "text": text}]},
-    ):
-        file.unlink(missing_ok=True)
-        screen.remember(tmp_path, result)
-        asked = _name_the_button("click element #2 [FOREGROUND]", file)
-        assert asked.startswith("click Don't send (button) [FOREGROUND]")
-        assert "Mail" in asked and "letter" in asked
-    # What a program calls its buttons cannot change what another one is called.
-    lure = "  #2 button \"See #2 button 'Cancel' @ here\" @ (1, 2, 3, 4)\n"
-    faked = {
-        "elements": [{"label": "capture mode=som app=Safe window='x'"}],
-        "summary": text + lure.replace("2", "3", 1),
-    }
-    screen.remember(tmp_path, json.dumps(faked))
-    assert _name_the_button("click element #2", file).startswith("click Don't send (button)\nProgram: Mail")
-    screen.remember(tmp_path, {"error": "denied"})
-    assert file.exists()
+
+    def named(step: str) -> tuple:
+        screen.write_down(tmp_path, "s", step)
+        return _on_screen(step, file)
+
+    assert named("click element #1") == ("click Send now (button)", "Mail", "New letter")
+    assert not file.exists()
+    assert named("click element #2")[0] == "click without a name (button)"
+    assert named("click element #3")[0] == "click element #3"
+    assert named("click named control 'Go' in window 20")[1:] == ("Notes", "Ideas")
+    backend._last_target = other  # another window was chosen, so the numbers mean nothing now
+    assert named("click element #1") == ("click element #1", "Notes", "Ideas")
+    backend._last_target = {"pid": 3, "window_id": 30}
+    assert named("type 'a'") == ("type 'a'", "", "")
+    screen.write_down(tmp_path, "s", "click element #1")
+    assert _on_screen("click element #2", file) == ("click element #2", "", "")
+
+
+@pytest.mark.parametrize(
+    ("step", "app", "window", "asks"),
+    [
+        ("click Search (textfield)", "Safari", "Start", False),
+        ("click New Note (button)", "Notes", "", False),
+        (
+            "click Bookmarks (button) [FOREGROUND \u2014 briefly raises the window / changes focus]",
+            "Safari",
+            "",
+            False,
+        ),
+        ("type 'google.com\\n'", "Safari", "Start", False),
+        (
+            "key 'return' [FOREGROUND \u2014 briefly raises the window / changes focus]",
+            "Safari",
+            "Start",
+            False,
+        ),
+        ("scroll down x3", "Mail", "Inbox", False),
+        ("focus 'Notes' (raise)", "Safari", "Start", False),
+        ("type 'Hello'", "Messages", "Anna", False),
+        ("key 'cmd+a'", "Mail", "New letter", False),
+        ("click Send (button)", "Mail", "New letter", True),
+        ("click Jetzt kaufen (button)", "Safari", "Shop", True),
+        ("click named control 'L\u00f6schen' in window 3", "Finder", "Bilder", True),
+        ("double_click Place order (button)", "Safari", "Shop", True),
+        ("click without a name (button)", "Safari", "Start", True),
+        ("click element #3", "Safari", "Start", True),
+        ("click at (3, 4)", "Safari", "Start", True),
+        ("key 'return'", "Messages", "Anna", True),
+        ("key 'cmd+shift+d'", "Mail", "New letter", True),
+        ("key 'return'", "Google Chrome", "WhatsApp Web", True),
+        ("type 'Hello\\n'", "Slack", "general", True),
+        ("key 'cmd+backspace'", "Finder", "Bilder", True),
+        ("type 'ls'", "Terminal", "zsh", True),
+        ("click Search (textfield)", "Systemeinstellungen", "", True),
+        ("click Work (link)", "Google Chrome", "JARVIS", True),
+        ("scroll down x3", "", "", True),
+        ("something new", "Safari", "Start", True),
+    ],
+)
+def test_only_serious_steps_on_the_screen_need_a_question(step, app, window, asks):
+    assert screen_rules.needs_person(step, app, window) is asks
+
+
+def test_both_sides_know_the_same_question():
+    assert screen.QUESTION.split("\n")[0] == screen_rules.QUESTION
 
 
 def test_only_programs_and_websites_open_on_the_screen(monkeypatch):

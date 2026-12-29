@@ -90,9 +90,6 @@ class RetryBody(Body):
 
 class DecisionBody(Body):
     approve: bool
-    whole_chat: bool = (
-        False  # also the next steps of this kind in the same conversation, where Hermes offers it
-    )
 
 
 class HermesTaskBody(Body):
@@ -592,7 +589,7 @@ async def decide(aid: str, body: DecisionBody, request: Request, who: Caller = W
     if row["kind"] == "job":
         jarvis.engine.decide(row, body.approve, who.client.name)
     else:
-        await jarvis.chat.answer_approval(row, body.approve, body.whole_chat)
+        await jarvis.chat.answer_approval(row, body.approve)
         jarvis.store.settle_approval(aid, "approved" if body.approve else "declined", who.client.name)
     return jarvis.store.approval(aid)
 

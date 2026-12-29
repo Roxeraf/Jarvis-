@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from hermes_sdk import Plugin, ToolError
-from hermes_sdk.hooks import RequestApproval, ToolBlock, tool
+from hermes_sdk.hooks import RequestApproval, ToolBlock, approval, tool
 from hermes_sdk.middleware import Forward, MiddlewareContext, Next, Return, ToolExecution, tool_execution
 from hermes_sdk.providers import interrupted
 from hermes_sdk.terminal import (
@@ -132,7 +132,10 @@ plugin.provider(JarvisBox())
 
 def _names(event) -> tuple[str, ...]:
     # Hermes may continue a long session under a new ID, but not under a new conversation ID.
-    return tuple(f":{name}" for name in (event.session_id, event.conversation_id, event.task_id) if name)
+    names = (
+        getattr(event, name, None) for name in ("session_id", "conversation_id", "task_id", "session_key")
+    )
+    return tuple(f":{name}" for name in names if name)
 
 
 def _chat(event) -> str | None:
@@ -151,7 +154,7 @@ def limit_jobs(ctx, event) -> ToolBlock | None:
 
 @plugin.on(tool.before_call)
 def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
-    """Programs of the person cannot be put into a box, so the person decides. Hermes itself asks for each input."""
+    """Programs of the person cannot be put into a box, so the person decides, once for each conversation."""
     if event.tool_name not in ("computer_use", "open_on_screen"):
         return None
     chat = _chat(event)
@@ -160,13 +163,6 @@ def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
         return ToolBlock(
             "Programs on this computer can only be used in a conversation, not in the background"
         )
-    if event.tool_name == "open_on_screen":
-        app, url = (str(event.args.get(name) or "") for name in ("app", "url"))
-        try:
-            _, name = screen.what_to_open(app, url)
-        except ValueError as exc:
-            return ToolBlock(str(exc))
-        return RequestApproval(f"Open this on your screen?\n{name}", rule_key=f"open:{chat}:{name}")
     return None if screen.allowed(chat) else RequestApproval(screen.QUESTION, rule_key=f"screen:{chat}")
 
 
@@ -176,7 +172,7 @@ def open_on_screen(app: str = "", url: str = "") -> dict:
 
     `computer_use` only works with windows that are already open, so start here when the program is not running.
     `app` is the English name, such as "Safari" or "Notes". Without `app` a website opens in the usual browser. The
-    person is asked first. Afterwards look with `computer_use` before you say what is on the screen.
+    person is asked once per conversation. Afterwards look with `computer_use` before you say what is on the screen.
     """
     try:
         return {"opened": screen.open_now(app, url)}
@@ -203,6 +199,15 @@ def ask_before_sending(ctx, event) -> ToolBlock | RequestApproval | None:
     )
 
 
+@plugin.on(approval.requested)
+def name_the_step(ctx, event) -> None:
+    step = str(event.command or "")
+    if step.startswith("computer_use: ") and (chat := _chat(event)):
+        screen.write_down(
+            HOME / "box" / chat, str(event.session_id or ""), step.removeprefix("computer_use: ")
+        )
+
+
 @plugin.middleware(tool_execution)
 def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> Forward | Return:
     if event.tool_name == "browser_exec":
@@ -212,9 +217,6 @@ def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> 
         folder = Path(os.environ["JARVIS_FILES"]).resolve() / chat
         approve(chat, event.args.get("code"))  # the call only gets here after the person agreed
         return Return(browse(chat, folder, dict(event.args), interrupted))
-    if event.tool_name == "computer_use" and (chat := _chat(event)):
+    if event.tool_name in ("computer_use", "open_on_screen") and (chat := _chat(event)):
         screen.allow(chat)  # the call only gets here after the person agreed
-        done = next_call()
-        screen.remember(HOME / "box" / chat, done.value)
-        return done
     return next_call()

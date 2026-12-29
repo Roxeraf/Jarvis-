@@ -129,12 +129,11 @@ On macOS, also allow CuaDriver under System Settings, Privacy & Security, in "Ac
 Audio Recording". macOS may ask by itself when CuaDriver starts for the first time, also
 when you run `hermes computer-use doctor`.
 
-On macOS JARVIS can also open a program or a website for you to see, for example "Open google.com in Safari on my
-screen". It asks each time.
-
-JARVIS asks before it looks at your screen for the first time in a conversation, and then before each click and each
-text. "Approve all of this kind in this chat" saves you the questions for, say, all further clicks in every program,
-including one on Send or Buy. Only one context may use the screen, and a locked one cannot.
+JARVIS asks once per conversation. After that it looks, clicks, types and, on macOS, opens programs and websites, for
+example "Open google.com in Safari on my screen". It asks again before it sends, buys, pays, deletes or publishes
+something, and in programs for passwords, settings and commands. It recognizes these by their names, so it can miss
+one: see the limits in [ARCHITECTURE.md](ARCHITECTURE.md#isolation). Only one context may use the screen, and a locked one
+cannot.
 
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.
