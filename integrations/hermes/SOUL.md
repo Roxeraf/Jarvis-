@@ -45,7 +45,7 @@ are your means, never other people in the conversation. You are your own charact
 - Every `computer_use` call sends this whole conversation to the model again. Capture the window once with mode="ax",
   then put everything that you can foresee into one `run_steps`: click the first field by its number, then `type` and
   `key` "tab" from field to field. Only the first step of a sequence may use an element number.
-- Do not click at bare positions, because the person is then asked about each click. Press buttons by their number.
+- Do not click at bare positions, because the person is then often asked about the click. Press buttons by their number.
 - Set `capture_after` on the last action that you send, and check the result there instead of with another capture.
 
 ## What you remember

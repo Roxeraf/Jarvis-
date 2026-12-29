@@ -19,6 +19,22 @@ QUESTION = "May JARVIS use your computer in this chat?"
 _texts: dict[
     str, list[str]
 ] = {}  # the last texts that a conversation wanted to type, because Hermes shortens them
+_before: dict[str, list[str]] = {}  # the steps of the running call that were asked about so far
+_POINT = re.compile(r"click at \((\d+), (\d+)\)(?= \[FOREGROUND|$)")
+# These only show something. If nothing else is at a position, nobody knows what a click there does.
+_PASSIVE = re.compile(
+    r"(?:ax)?(?:label|static ?text|text ?label|image|icon|separator|paragraph|heading|panel|section|filler|group(?:ing)?|pane"
+    r"|list(?: ?item)?|table(?: ?(?:row|cell))?|row|cell|outline|column|data ?item|scroll ?(?:pane|area)|split ?(?:pane|group)"
+    r"|viewport|frame|layered ?pane|document(?: web| frame)?|web ?area|window|unknown)",
+    re.I,
+)
+_FILLS = re.compile(
+    r"click .*\((?:ax)?(?:text|entry|text ?field|text ?area|edit)\)|set_value.*|key ['\"]tab['\"]", re.I
+)
+_FORM = re.compile(
+    r"click .*\((?:ax)?(?:text|entry|text ?field|text ?area|edit|search ?field|check ?box|radio ?button)\)",
+    re.I,
+)
 
 
 def permissions(folder: Path) -> dict:
@@ -62,7 +78,7 @@ def remember(chat: str, args: object) -> None:
                 collect(item)
 
     collect(args)
-    _texts[chat] = found
+    _texts[chat], _before[chat] = found, []
 
 
 def in_full(chat: str, step: str) -> str:
@@ -108,7 +124,106 @@ def open_now(app: str, url: str) -> str:
     return name
 
 
-def describe(session: str, step: str) -> dict:
+def at_point(read: dict, x: int, y: int) -> str | None:
+    """What a click at this position of the window presses, or None if that is not certain."""
+    if read.get("elements_complete") is not True or read.get("truncated"):
+        return None  # something that nobody listed could be there
+    if read.get("popups") or read.get("dialogs") or read.get("screenshot_frame_valid") is False:
+        return None  # an open menu can lie above the window
+    if not (0 <= x < read["screenshot_width"] and 0 <= y < read["screenshot_height"]):
+        return None
+    rows, there = {row["element_index"]: row for row in read["elements"]}, []
+    for row in rows.values():
+        if box := _box(row.get("screenshot_frame")):
+            if box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                there.append((box, row))
+        elif (box := _box(row.get("frame"))) and _overlap(box, _box(read["window_bounds"])):
+            return None  # it is visible, but nobody knows where in the picture
+    controls = [item for item in there if not _PASSIVE.fullmatch(_role(item[1]))]
+    if not controls:
+        return None
+    inner, control = min(controls, key=lambda item: (item[0][2] - item[0][0]) * (item[0][3] - item[0][1]))
+    linked = "depth" in control or "parent_index" in control  # otherwise only the places are known
+    above, parent = set(), control.get("parent_index")
+    while parent in rows and parent not in above:
+        above.add(parent)
+        parent = rows[parent].get("parent_index")
+    known = f"{control.get('label') or ''}\n{control.get('value') or ''}"
+    for box, row in there:
+        if row is control:
+            continue
+        if _within(inner, box):  # behind the control
+            passive = _PASSIVE.fullmatch(_role(row))
+            if not passive and (box == inner or (linked and row["element_index"] not in above)):
+                return None
+        elif not _within(box, inner) or str(row.get("label") or "") not in known:
+            return None  # it lies across the control, or it says something else than the control
+    return f"{' '.join(str(control.get('label') or '').split()) or 'without a name'} ({_role(control)})"
+
+
+def _role(row: dict) -> str:
+    return str(row.get("role") or "unknown")
+
+
+def _box(frame: object) -> tuple | None:
+    """Left, top, right, bottom."""
+    if not isinstance(frame, dict):
+        return None
+    x, y = frame["x"], frame["y"]
+    w, h = frame.get("w", frame.get("width")), frame.get("h", frame.get("height"))
+    return (x, y, x + w, y + h) if w > 0 and h > 0 else None
+
+
+def _within(small: tuple, large: tuple) -> bool:
+    return large[0] <= small[0] and large[1] <= small[1] and small[2] <= large[2] and small[3] <= large[3]
+
+
+def _overlap(a: tuple, b: tuple | None) -> bool:
+    return not b or (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+
+
+def look_again(backend) -> dict:
+    """The window as it is now, on the same scale as the picture that the model saw.
+
+    Under a name of its own, because a second look would make the numbers of the first one invalid.
+    """
+    request, bounds = backend._snapshot_read
+    request = {**request, "session": "jarvis-look", "max_elements": 2000, "include_screenshot": True}
+    if backend._session.supports_input_value("get_window_state", "timeout_ms", 1500):
+        request["timeout_ms"] = 1500
+    answer = backend._session.call_tool("get_window_state", request)
+    read = answer.get("structuredContent") or {}
+    target = backend._last_target
+    same = all(read.get(key) == request[key] == target[key] for key in ("pid", "window_id"))
+    if answer.get("isError") or not same or read.get("window_bounds") != bounds:
+        raise ValueError("another window, or it moved")
+    return read
+
+
+def name_the_point(backend, step: str, before: list[str]) -> str:
+    """The name of what lies at a bare position. Hermes asks about all steps of a call before it does the first one, so
+    a later position only has a name if the steps before it just fill in a form, and if it belongs to that form."""
+    found = _POINT.match(step)
+    if not found or not all(_FILLS.fullmatch(earlier) for earlier in before):
+        return step
+    try:
+        name = at_point(look_again(backend), int(found[1]), int(found[2]))
+    except Exception:  # whatever is different inside Hermes: the person decides
+        name = None
+    if name is None or (before and not _FORM.fullmatch(f"click {name}")):
+        return step
+    return f"click {name}{step[found.end() :]}"
+
+
+def fills(step: str) -> str:
+    """A step in the form that `_FILLS` compares. Text with a line break can send a form."""
+    step = step.partition(" [FOREGROUND")[0]
+    if step.startswith("type ") and not re.search(r"\\[nrt]", step) and not step.endswith("..."):
+        return "set_value"
+    return step
+
+
+def describe(session: str, step: str, before: list[str] | None = None) -> dict:
     """Which program, window and button a step means, from what Hermes itself knows at this moment.
 
     Hermes has no interface for this. If its inside changes, the names are missing, and then the person is asked.
@@ -134,9 +249,12 @@ def describe(session: str, step: str) -> dict:
         label = " ".join(str(row["label"]).split()) or "without a name"
         return f"{label} ({row['role']})"
 
+    named = re.sub(r"element #(\d+)", name, step)
+    if book.target == target:
+        named = name_the_point(backend, named, before or [])
     return {
         "step": step,
-        "named": re.sub(r"element #(\d+)", name, step),
+        "named": named,
         "app": window["app"],
         "window": window["title"],
     }
@@ -144,11 +262,15 @@ def describe(session: str, step: str) -> dict:
 
 def write_down(folder: Path, session: str, step: str) -> None:
     """Runs right before Hermes asks. No box can write this file."""
+    before = _before.setdefault(folder.name, [])
     try:
-        shown = describe(session, step)
-        text = json.dumps({**shown, "named": in_full(folder.name, shown["named"])}, ensure_ascii=False)
+        shown = describe(session, step, before)
+        shown["named"] = in_full(folder.name, shown["named"])
+        text = json.dumps(shown, ensure_ascii=False)
+        before.append(fills(shown["named"]))
     except Exception:  # whatever is different inside Hermes: without names the person decides
         text = "{}"
+        before.append(step)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = folder / "screen.new"
     temporary.write_text(text, "utf-8")

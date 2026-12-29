@@ -155,6 +155,7 @@ With the approvals since PR 8 the same desktop tasks passed on Linux with a scri
 - Identity, memory and follow-ups on the Mac, and a spoken follow-up in a real call.
 - Background tasks with a real model. Forms on real websites, and clicking in a real program other than the practice form.
 - The lines on larger steps inside of the final `SOUL.md`, and the approvals since PR 8, with a real model on the screen.
+- Names for clicks at a bare position on macOS. On Linux they work with the real Hermes and a scripted model.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
 - How reliably a real model words tasks and judges evidence. There are six real jobs so far, and 63 short measured tasks.

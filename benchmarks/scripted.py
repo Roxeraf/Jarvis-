@@ -89,6 +89,9 @@ FORM = {
 }
 
 
+AT = "const at = n => click(...ax.find(e => e.label === n && !/label|static/i.test(e.role)).center);"
+
+
 def number(seen: str, name: str) -> int:
     """The number of a control in the last list. A label in front of a field may have the same name."""
     rows = json.loads(seen.split("\n\n", 1)[0])["elements"]
@@ -102,7 +105,7 @@ def form(task: str, way: str) -> Play:
     def click(name: str) -> tuple[str, dict]:
         return "computer_use", {"action": "click", "element": number(seen, name), **front}
 
-    seen = yield "computer_use", look
+    seen = yield "computer_use", {**look, "mode": "som"} if way == "points" else look
     for *texts, urgent in FORM[task]:
         if way == "compact":
             steps = [{"action": "click", "element": number(seen, "Title")}]
@@ -110,6 +113,13 @@ def form(task: str, way: str) -> Play:
                 steps += [{"action": "type", "text": text}, {"action": "key", "keys": "tab"}]
             yield "computer_use", {"action": "run_steps", "steps": steps[:-1], **front}
             seen = yield "computer_use", look
+        elif (
+            way == "points"
+        ):  # what the real model often does: a program that clicks at the middle of each field
+            fill = [f"at({name!r}); type({text!r});" for name, text in zip(FIELDS, texts, strict=True)]
+            for part in (" ".join(fill) + (" at('Urgent');" if urgent else ""), "at('Save entry');"):
+                seen = yield "computer_use", {"action": "program", "code": f"{AT} {part}", **front}
+            continue
         else:
             for name, text in zip(FIELDS, texts, strict=True):
                 yield click(name)

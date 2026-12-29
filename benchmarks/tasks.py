@@ -135,6 +135,7 @@ WAYS = {
   result before the next call.
 """,
     },
+    "points": {"browser": "", "desktop": ""},  # for the script: clicks at bare positions on the screen
     "compact": {
         "browser": """
 ## Fewer, larger browser steps

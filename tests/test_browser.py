@@ -312,6 +312,182 @@ def test_what_a_step_means_comes_from_hermes_itself(tmp_path, monkeypatch):
     assert _on_screen("click element #2", file) == ("click element #2", "", "")
 
 
+def control(index: int, role: str, label: str, x: int, y: int, w: int, h: int, **more) -> dict:
+    return {
+        "element_index": index,
+        "role": role,
+        "label": label,
+        "screenshot_frame": {"x": x, "y": y, "w": w, "h": h},
+        "frame": {
+            "x": 100 + 2 * x,
+            "y": 50 + 2 * y,
+            "w": 2 * w,
+            "h": 2 * h,
+        },  # a screen with twice the pixels
+        **more,
+    }
+
+
+def look(*rows: dict, **more) -> dict:
+    return {
+        "elements": list(rows),
+        "elements_complete": True,
+        "truncated": False,
+        "screenshot_width": 400,
+        "screenshot_height": 300,
+        "window_bounds": {"x": 100, "y": 50, "width": 800, "height": 600},
+        "pid": 1,
+        "window_id": 10,
+        **more,
+    }
+
+
+SAVE = control(2, "AXButton", "Save", 10, 100, 80, 20, parent_index=1)
+TOOLBAR = control(1, "AXGroup", "", 0, 90, 400, 40)
+
+
+def test_a_position_gets_the_name_of_what_is_there():
+    at = screen.at_point
+    assert at(look(TOOLBAR, SAVE), 50, 110) == "Save (AXButton)"
+    assert at(look(SAVE, control(3, "AXStaticText", "Save", 20, 102, 30, 10, parent_index=2)), 30, 105)
+    assert at(look(control(3, "AXTextField", "", 10, 10, 90, 20)), 20, 20) == "without a name (AXTextField)"
+    away = {**control(3, "AXButton", "Far down", 0, 0, 9, 9), "screenshot_frame": None}
+    away["frame"] = {"x": 100, "y": 5000, "w": 50, "h": 20}  # scrolled away
+    assert at(look(SAVE, away), 50, 110) == "Save (AXButton)"
+    link = control(1, "AXLink", "Report", 0, 90, 400, 40)
+    assert at(look(link, SAVE), 50, 110) == "Save (AXButton)"  # a button inside of a link
+    assert at(look(link, SAVE), 200, 110) == "Report (AXLink)"
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        look(TOOLBAR),  # nothing that can be pressed is known there
+        look(SAVE, elements_complete=False),
+        look(SAVE, truncated=True),
+        look(SAVE, popups=[{"window_id": 11}]),
+        look(SAVE, dialogs=[{"window_id": 11}]),
+        look(SAVE, screenshot_frame_valid=False),
+        look(SAVE, control(3, "AXButton", "Delete", 45, 105, 90, 30, parent_index=1)),  # half above it
+        look(SAVE, control(3, "AXGroup", "", 45, 105, 90, 30)),  # a part of the page lies across it
+        look(SAVE, {**SAVE, "element_index": 3, "label": "Delete"}),
+        look(SAVE, control(3, "AXButton", "Delete", 0, 0, 400, 300)),  # not its parent, so maybe in front
+        look(SAVE, control(3, "AXStaticText", "Delete", 40, 105, 30, 10, parent_index=2)),
+        look(SAVE, {**control(3, "AXButton", "Delete", 0, 0, 9, 9), "screenshot_frame": None}),
+    ],
+)
+def test_a_position_without_a_certain_name_has_none(read):
+    assert screen.at_point(read, 50, 110) is None
+
+
+def test_only_the_outside_of_the_window_is_refused():
+    everywhere = control(3, "AXButton", "Save", -10, -10, 900, 900)
+    assert screen.at_point(look(everywhere), 399, 299)
+    for x, y in ((400, 10), (10, 300)):
+        assert screen.at_point(look(everywhere), x, y) is None
+
+
+@pytest.fixture
+def form(monkeypatch, tmp_path):
+    """Hermes with one window that holds a form. `steps(...)` gives what the gateway gets to know about each step."""
+    seen = types.SimpleNamespace(
+        read=look(
+            control(0, "AXTextField", "Title", 10, 10, 200, 20),
+            control(1, "AXTextField", "Note", 10, 40, 200, 20),
+            control(2, "AXCheckBox", "Urgent", 10, 70, 200, 20),
+            control(3, "AXButton", "Save", 10, 100, 80, 20),
+            control(4, "AXButton", "Send", 100, 100, 80, 20),
+        ),
+        requests=[],
+    )
+
+    def call(tool, request):
+        assert tool == "get_window_state"
+        seen.requests.append(request)
+        return {"structuredContent": seen.read, "isError": False}
+
+    target = {"pid": 1, "window_id": 10}
+    session = types.SimpleNamespace(call_tool=call, supports_input_value=lambda *_: False)
+    request = {**target, "session": "hermes-1", "max_elements": 200}
+    seen.backend = types.SimpleNamespace(
+        notebook=types.SimpleNamespace(target=target, elements=[]),
+        _last_target=target,
+        _session=session,
+        _snapshot_read=(request, seen.read["window_bounds"]),
+    )
+    package = types.ModuleType("tools.computer_use")
+    package.tool = types.SimpleNamespace(_backends={"s": seen.backend}, _scoped_sid=lambda name: name)
+    windows = [{**target, "app": "Notes", "title": "Ideas"}]
+    package.observation = types.SimpleNamespace(inventory=lambda *_: windows)
+    monkeypatch.setitem(sys.modules, "tools", types.ModuleType("tools"))
+    monkeypatch.setitem(sys.modules, "tools.computer_use", package)
+
+    def steps(*wanted: str, new_call: bool = True) -> list[str]:
+        if new_call:
+            screen.remember(tmp_path.name, {})
+        named = []
+        for step in wanted:
+            screen.write_down(tmp_path, "s", step)
+            named.append(_on_screen(step, tmp_path / "screen.json")[0])
+        return named
+
+    seen.steps = steps
+    return seen
+
+
+def test_filling_a_form_by_position_needs_no_question(form):
+    title, note, urgent = "click at (50, 20)", "click at (50, 50)", "click at (50, 80)"
+    named = form.steps(title, "type 'Tea'", note, "type 'Green'", urgent)
+    assert named == [
+        "click Title (AXTextField)",
+        "type 'Tea'",
+        "click Note (AXTextField)",
+        "type 'Green'",
+        "click Urgent (AXCheckBox)",
+    ]
+    assert not any(screen_rules.needs_person(step, "Notes", "Ideas") for step in named)
+    # A look under another name leaves the numbers valid that the model has.
+    assert {request["session"] for request in form.requests} == {"jarvis-look"}
+    assert form.requests[0]["include_screenshot"] is True
+
+
+def test_a_button_by_position_is_judged_by_its_name(form):
+    save, send = "click at (50, 110)", "click at (150, 110)"
+    assert form.steps(save) == ["click Save (AXButton)"]
+    assert form.steps(send + " [FOREGROUND x]") == ["click Send (AXButton) [FOREGROUND x]"]
+    assert screen_rules.needs_person("click Send (AXButton)", "Notes", "Ideas")
+    # Only a plain click has a name. The others can open a menu or select more than one thing.
+    for other in (
+        "right_click at (50, 110)",
+        "double_click at (50, 110)",
+        "click at (50, 110) holding 'cmd'",
+        "click at (50, 110) with the right button",
+    ):
+        assert form.steps(other) == [other] and screen_rules.needs_person(other, "Notes", "Ideas")
+
+
+def test_a_later_position_can_mean_something_else_by_then(form):
+    title, save, urgent = "click at (50, 20)", "click at (50, 110)", "click at (50, 80)"
+    # Hermes asks about all steps before the first one runs. A button lies next to other buttons, so a small shift counts.
+    assert form.steps(title, "type 'a'", save)[-1] == save
+    for before in (save, urgent, "key 'return'", "type 'a\\n'", "scroll down x3", "click at (300, 200)"):
+        assert form.steps(before, title)[-1] == title, before
+    assert form.steps(save) == ["click Save (AXButton)"]
+    assert form.steps(title, new_call=False) == [title]  # a program that goes on is still the same call
+
+
+def test_without_a_sure_look_the_person_decides(form):
+    save = "click at (50, 110)"
+    form.read["window_bounds"] = {**form.read["window_bounds"], "x": 101}  # it moved since the picture
+    form.backend._snapshot_read = (
+        form.backend._snapshot_read[0],
+        {"x": 100, "y": 50, "width": 800, "height": 600},
+    )
+    assert form.steps(save) == [save]
+    form.backend._snapshot_read = None  # Hermes is different inside
+    assert form.steps(save) == [save]
+
+
 @pytest.mark.parametrize(
     ("step", "app", "window", "asks"),
     [

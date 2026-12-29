@@ -86,6 +86,18 @@ What follows from them:
   `integrations/hermes/SOUL.md`. The words are the measured ones, only the heading and the place in the
   file differ.
 
+After these measurements JARVIS learned to name the control at a bare position (`docs/ARCHITECTURE.md`). A script that
+clicks like the model did (`--way points`) shows the difference, on Linux with the real Hermes and no real model:
+
+| Task | Questions before | Questions now | Steps that JARVIS answered itself, before and now |
+| --- | --- | --- | --- |
+| form-one | 6 | 1 | 4, 9 |
+| form-urgent | 7 | 1 | 4, 10 |
+| form-two | 11 | 1 | 8, 18 |
+
+The one question that is left asks for the use of the computer. The real model on the Mac needed the same 6, 7 and 11
+questions in the runs in which it worked this way. The new version has not run on the Mac yet.
+
 What limits them:
 
 - Three runs for each case show large differences only. All tasks are short, and nobody measured long ones.
