@@ -111,7 +111,8 @@ new tools and instructions.
 `jarvis hermes setup` installs Chromium for each context: Hermes' own on Linux (about 170 MB), and on macOS
 the official build without windows (about 105 MB, with a fixed checksum), because the full one needs access to all your
 programs. Hermes then opens websites, clicks and
-fills in forms in a browser of its own. It is signed in nowhere, starts empty, and reaches public websites only. To use
+fills in forms in a browser of its own. It is signed in nowhere, starts empty, and reaches public websites only. Before it
+sends data for the first time in a conversation, for example a form, JARVIS asks you. You do not see this browser. To use
 another Chromium, set `JARVIS_CHROMIUM` to its path before you start JARVIS.
 
 ### Your programs and your screen
@@ -128,9 +129,12 @@ On macOS, also allow CuaDriver under System Settings, Privacy & Security, in "Ac
 Audio Recording". macOS may ask by itself when CuaDriver starts for the first time, also
 when you run `hermes computer-use doctor`.
 
+On macOS JARVIS can also open a program or a website for you to see, for example "Open google.com in Safari on my
+screen". It asks each time.
+
 JARVIS asks before it looks at your screen for the first time in a conversation, and then before each click and each
-text. "Approve all of this kind in this chat" saves you the questions for, say, all further clicks, including one on
-Send or Buy. Only one context may use the screen, and a locked one cannot.
+text. "Approve all of this kind in this chat" saves you the questions for, say, all further clicks in every program,
+including one on Send or Buy. Only one context may use the screen, and a locked one cannot.
 
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.

@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
-from hermes_sdk import Plugin
+from hermes_sdk import Plugin, ToolError
 from hermes_sdk.hooks import RequestApproval, ToolBlock, tool
 from hermes_sdk.middleware import Forward, MiddlewareContext, Next, Return, ToolExecution, tool_execution
 from hermes_sdk.providers import interrupted
@@ -151,7 +152,7 @@ def limit_jobs(ctx, event) -> ToolBlock | None:
 @plugin.on(tool.before_call)
 def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
     """Programs of the person cannot be put into a box, so the person decides. Hermes itself asks for each input."""
-    if event.tool_name != "computer_use":
+    if event.tool_name not in ("computer_use", "open_on_screen"):
         return None
     chat = _chat(event)
     if chat is None or any(TASK.search(name) for name in _names(event)):
@@ -159,12 +160,33 @@ def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
         return ToolBlock(
             "Programs on this computer can only be used in a conversation, not in the background"
         )
+    if event.tool_name == "open_on_screen":
+        app, url = (str(event.args.get(name) or "") for name in ("app", "url"))
+        try:
+            _, name = screen.what_to_open(app, url)
+        except ValueError as exc:
+            return ToolBlock(str(exc))
+        return RequestApproval(f"Open this on your screen?\n{name}", rule_key=f"open:{chat}:{name}")
     return None if screen.allowed(chat) else RequestApproval(screen.QUESTION, rule_key=f"screen:{chat}")
+
+
+@plugin.tool(toolset="jarvis-screen", summary="Open a program or website in front of the person")
+def open_on_screen(app: str = "", url: str = "") -> dict:
+    """Open an installed program, or a website in a program, on the person's own screen.
+
+    `computer_use` only works with windows that are already open, so start here when the program is not running.
+    `app` is the English name, such as "Safari" or "Notes". Without `app` a website opens in the usual browser. The
+    person is asked first. Afterwards look with `computer_use` before you say what is on the screen.
+    """
+    try:
+        return {"opened": screen.open_now(app, url)}
+    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        return ToolError(str(exc), {"reason": "not_opened"})
 
 
 @plugin.on(tool.before_call)
 def ask_before_sending(ctx, event) -> ToolBlock | RequestApproval | None:
-    """Reading websites is free. The proxy of the browser sends data only to those that the person approved."""
+    """Reading websites is free. The proxy of the browser sends data only after the person agreed once in the conversation."""
     if event.tool_name != "browser_exec" or not (chat := _chat(event)):
         return None
     code = str(event.args.get("code") or "")
@@ -176,8 +198,8 @@ def ask_before_sending(ctx, event) -> ToolBlock | RequestApproval | None:
         )
     shown = code if len(code) <= 1500 else code[:1500] + "\n[shortened]"
     return RequestApproval(
-        f"Send data to {', '.join(hosts)}? Your approval holds for this chat. The step:\n{shown}",
-        rule_key=f"send:{chat}:{','.join(sorted(hosts))}",
+        f"Send data to {', '.join(hosts)}? \nIf you approve, Hermes may send data to any website in this chat. The step:\n{shown}",
+        rule_key=f"send:{chat}",
     )
 
 

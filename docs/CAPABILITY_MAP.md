@@ -17,7 +17,7 @@ older (0.19.0), so install Hermes from the commit.
 | Files and shell | `file` and `terminal` tools | Yes, in the sandbox of the `jarvis-box` plugin |
 | Sandbox | Terminal backends from plugins (`HostSandbox`) | Yes. Hermes' own backends need Docker or a remote service |
 | Browser | `browser_exec` with Hermes' pinned Chromium, on macOS with the official build without windows | Yes, moved into a sandbox by the `jarvis-box` plugin. Hermes itself runs the Python of this tool unprotected |
-| Programs and screen | `computer_use` with `cua-driver` | Yes, for one context, off by default. Each input needs the person's approval |
+| Programs and screen | `computer_use` with `cua-driver` | Yes, for one context, off by default. Each input needs the person's approval. It cannot start programs, so the plugin adds `open_on_screen` |
 | Limits per tool call | Plugin hook before each call | Coding jobs get file and terminal tools only |
 | Tool approvals | Runs API approvals | Shown in the client |
 | Work board | Kanban | Every job has a card |

@@ -7,8 +7,12 @@ last picture of the screen showed there, so that JARVIS can ask about the button
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 QUESTION = (
     "JARVIS wants to see your screen and look into your programs in this chat. The pictures go to the model that you "
@@ -26,6 +30,34 @@ def allowed(chat: str) -> bool:
 
 def allow(chat: str) -> None:
     _allowed.add(chat)
+
+
+def what_to_open(app: str, url: str) -> tuple[list[str], str]:
+    """The command that opens a program or a website in front of the person, and how to name that in a question."""
+    app, url = app.strip(), url.strip()
+    if sys.platform != "darwin":
+        raise ValueError("Programs can only be opened on macOS")
+    if app and not re.fullmatch(r"[\w][\w .&+-]{0,60}", app):
+        raise ValueError("app is the name of an installed program, such as Safari")
+    if url:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None:
+            raise ValueError("url is the full address of a website and starts with https://")
+        if re.search(r"[\s\x00-\x1f\x7f]", url) or len(url) > 2000:
+            raise ValueError("this is not a valid address")
+    if not app and not url:
+        raise ValueError("Name an app, a url or both")
+    command = ["/usr/bin/open", *(["-a", app] if app else []), *([url] if url else [])]
+    return command, " in ".join(part for part in (url, app or "your usual browser") if part)
+
+
+def open_now(app: str, url: str) -> str:
+    command, name = what_to_open(app, url)
+    env = {key: os.environ[key] for key in ("HOME", "USER", "LOGNAME", "LANG", "TMPDIR") if key in os.environ}
+    done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+    if done.returncode:
+        raise ValueError(f"macOS could not open {name}: {done.stderr.strip()[-300:]}")
+    return name
 
 
 def _texts(value: object) -> list[str]:

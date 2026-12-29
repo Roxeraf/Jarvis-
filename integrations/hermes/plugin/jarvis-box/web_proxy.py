@@ -3,7 +3,7 @@
 The gateway, Hermes, other programs on this machine and devices in the home network stay unreachable, no matter
 what the model or a web page asks for. This process looks up each name and connects to that exact address.
 
-Reading is free, sending is not: a request that carries data only passes to a website that the person approved. To
+Reading is free, sending is not: a request that carries data only passes after the person agreed to it in this conversation. To
 see that also for https, the proxy ends the encryption and starts it again. Its key exists for one browser only, no
 other program trusts it, and the real certificate of the website is checked here.
 """
@@ -216,9 +216,9 @@ class _Handler(socketserver.BaseRequestHandler):
             for line in lines[1:]
             if line.lower().startswith("content-length:")
         )
-        if not reading and not self.server.may_send(host):
+        if not reading and not self.server.may_send():
             self.server.not_sent[host] = None
-            raise Refused(f"nothing was sent to {host}, because the person has not approved it")
+            raise Refused(f"nothing was sent to {host}, because the person has not agreed to it")
         url = urlsplit(target)
         path = (url.path or "/") + (f"?{url.query}" if url.query else "")
         if not path.startswith("/"):
@@ -248,7 +248,7 @@ class _Handler(socketserver.BaseRequestHandler):
 class WebProxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
-    def __init__(self, path: Path, keys: Path, may_send: Callable[[str], bool]):
+    def __init__(self, path: Path, keys: Path, may_send: Callable[[], bool]):
         super().__init__(str(path), _Handler)
         self.certificates, self.website, self.may_send = Certificates(keys), website(), may_send
         self.not_sent: dict[str, None] = {}

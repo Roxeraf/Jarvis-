@@ -64,7 +64,7 @@ class Through:
     """A proxy whose only website is a small local server that keeps what it received."""
 
     def __init__(self, monkeypatch, folder: Path):
-        self.approved, self.heard = set(), []
+        self.approved, self.heard = False, []
         self.website = web_proxy.Certificates(folder)  # plays a public authority
         self.server = socket.create_server(("127.0.0.1", 0))
         address = self.server.getsockname()
@@ -73,7 +73,7 @@ class Through:
             web_proxy, "website", lambda: ssl.create_default_context(cadata=self.website.pem.decode())
         )
         self.path = f"{folder}/p"
-        self.proxy = web_proxy.WebProxy(Path(self.path), folder, lambda host: host in self.approved)
+        self.proxy = web_proxy.WebProxy(Path(self.path), folder, lambda: self.approved)
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self) -> None:
@@ -132,7 +132,7 @@ def test_reading_websites_is_free(through):
 
 
 @pytest.mark.parametrize("tls", ["", "site.example"])
-def test_data_only_leaves_for_an_approved_website(through, tls):
+def test_data_only_leaves_after_the_person_agreed(through, tls):
     start = "" if tls else "http://site.example"
     form = f"POST {start}/form HTTP/1.1\r\nContent-Length: 7\r\n\r\n".encode()
     for head, body in (
@@ -145,7 +145,7 @@ def test_data_only_leaves_for_an_approved_website(through, tls):
         ),
         (form.replace(b"POST", b"GET").replace(b"Content-Length: 7", b"Upgrade: websocket"), b"waitend"),
     ):
-        assert b"has not approved" in through.send(head, body, tls=tls)
+        assert b"has not agreed" in through.send(head, body, tls=tls)
     assert list(through.proxy.not_sent) == ["site.example"]
     # A line break that only some servers respect would hide a second request.
     for trick in (
@@ -162,12 +162,9 @@ def test_data_only_leaves_for_an_approved_website(through, tls):
     )
     assert b"MORE" not in through.heard[-1] and b"POST" not in through.heard[-1]
 
-    through.approved.add("site.example")
+    through.approved = True
     assert through.send(form, b"wait", b"end", tls=tls).endswith(b"hello")
     assert through.heard[-1].endswith(b"\r\n\r\nwaitend")
-    through.proxy.not_sent.clear()
-    other = form.replace(b"site.example", b"other.example")
-    assert b"has not approved" in through.send(other, tls=tls and "other.example")
 
 
 def test_a_false_website_is_refused(through):
@@ -210,3 +207,40 @@ def test_a_question_about_a_click_names_the_button(tmp_path):
     assert _name_the_button("click element #2", file).startswith("click Don't send (button)\nProgram: Mail")
     screen.remember(tmp_path, {"error": "denied"})
     assert file.exists()
+
+
+def test_only_programs_and_websites_open_on_the_screen(monkeypatch):
+    monkeypatch.setattr(screen.sys, "platform", "darwin")
+    ran = []
+    monkeypatch.setattr(
+        screen.subprocess,
+        "run",
+        lambda command, **_: ran.append(command) or types.SimpleNamespace(returncode=0),
+    )
+    assert screen.open_now("Safari", "https://google.com") == "https://google.com in Safari"
+    assert screen.open_now("", "https://google.com") == "https://google.com in your usual browser"
+    assert screen.open_now("Notes", "") == "Notes"
+    assert ran == [
+        ["/usr/bin/open", "-a", "Safari", "https://google.com"],
+        ["/usr/bin/open", "https://google.com"],
+        ["/usr/bin/open", "-a", "Notes"],
+    ]
+    for app, url in [
+        ("", ""),
+        ("-n", ""),
+        ("/tmp/evil", ""),
+        ("a/../b", ""),
+        ("Notes\n", "file:///etc/passwd"),
+    ]:
+        with pytest.raises(ValueError):
+            screen.open_now(app, url)
+    for url in (
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "-a",
+        "https://google.com@evil.example",
+        "https://a.b/\nx",
+    ):
+        with pytest.raises(ValueError):
+            screen.open_now("Safari", url)
+    assert len(ran) == 3

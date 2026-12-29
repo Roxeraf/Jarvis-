@@ -202,7 +202,7 @@ function approvalCard(approval) {
     el("strong", {}, approval.kind === "job" ? `Start this work? ${approval.title}` : approval.title),
     approval.kind === "job" && el("p", { class: "meta" }, `${projectName(approval.payload.project)}, by ${approval.payload.worker}${approval.payload.reason ? `: ${approval.payload.reason}` : ""}`),
     el("div", { class: "detail" }, approval.detail),
-    approval.payload.whole_chat && el("p", { class: "meta" }, "Approving all of this kind also covers buttons such as Send or Buy."),
+    approval.payload.whole_chat && el("p", { class: "meta" }, "Approving all of this kind covers every program, also buttons such as Send or Buy."),
     el("div", { class: "actions" }, el("button", { class: "primary", onclick: decide(true) }, "Approve"), approval.payload.whole_chat && el("button", { class: "quiet", onclick: decide(true, true) }, "Approve all of this kind in this chat"), el("button", { class: "quiet", onclick: decide(false) }, "Decline")));
 }
 

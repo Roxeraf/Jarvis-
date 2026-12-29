@@ -2,7 +2,7 @@
 
 Hermes runs the Python of `browser_exec` unprotected on this machine, whatever terminal backend is chosen. Here the
 same harness and its Chromium run together in a box that belongs to one conversation. The browser is signed in
-nowhere, starts empty each time, reaches public websites only, and sends data to those that the person approved.
+nowhere, starts empty each time, reaches public websites only, and sends data only after the person agreed.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ IDLE = 600  # seconds after which an unused browser closes
 LONGEST = 600
 # Hermes names a website in the first lines of its code. The person is asked before that code runs.
 SEND = re.compile(r"^# send: *([a-z0-9.-]+\.[a-z0-9-]+) *$", re.M | re.I)
-_approved: dict[str, set[str]] = {}
+_approved: set[str] = set()  # the conversations in which Hermes may send
 KEEP = ("PATH", "LANG", "LC_ALL", "TZ")
 PATTERNS = (
     # The full Chromium does not start on macOS without the window server, which a box must not reach.
@@ -52,13 +52,15 @@ def chromium() -> Path | None:
 
 
 def asks_to_send(chat: str, code: object) -> list[str]:
-    """The websites in this code that the person has not approved in this conversation."""
-    named = dict.fromkeys(host.lower() for host in SEND.findall(str(code or "")))
-    return [host for host in named if host not in _approved.get(chat, ())]
+    """The websites that this code names, as long as the person has not agreed in this conversation."""
+    if chat in _approved:
+        return []
+    return list(dict.fromkeys(host.lower() for host in SEND.findall(str(code or ""))))
 
 
 def approve(chat: str, code: object) -> None:
-    _approved.setdefault(chat, set()).update(asks_to_send(chat, code))
+    if asks_to_send(chat, code):
+        _approved.add(chat)
 
 
 def _python_paths() -> list[Path]:
@@ -88,7 +90,7 @@ class Browser:
         # A short path, because names of socket files may only have about 100 characters.
         self.temp = Path(tempfile.mkdtemp(prefix=MINE, dir="/tmp")).resolve()  # noqa: S108
         self.keys = Path(tempfile.mkdtemp(prefix=MINE, dir="/tmp"))  # noqa: S108 - stays outside of the box
-        self.proxy = WebProxy(self.temp / "proxy", self.keys, lambda host: host in _approved.get(chat, ()))
+        self.proxy = WebProxy(self.temp / "proxy", self.keys, lambda: chat in _approved)
         trusted = self.temp / "ca.pem"
         trusted.write_bytes(self.proxy.certificates.pem)
         port, proxy_port = _free_ports(2)
