@@ -570,14 +570,79 @@ class Store:
             state,
         )
 
-    def settle_approval(self, aid: str, state: str, by: str) -> dict:
+    def approval_history(self, contexts: Iterable[str], limit: int = 50) -> list[dict]:
+        names = list(contexts)
+        marks = ",".join("?" * len(names))
+        return self.all(
+            f"SELECT * FROM approvals WHERE context IN ({marks}) AND decided_at IS NOT NULL"  # noqa: S608
+            " ORDER BY decided_at DESC, rowid DESC LIMIT ?",
+            *names,
+            limit,
+        )
+
+    def open_approvals(self, kind: str, ref_prefix: str) -> list[dict]:
+        rows = self.all("SELECT * FROM approvals WHERE kind=? AND state='pending'", kind)
+        return [row for row in rows if row["ref"].startswith(ref_prefix)]
+
+    def reserve_approval(self, aid: str, permission: dict | None = None) -> dict:
+        """Only one decision may be on its way to Hermes. A permission counts from here, or from no approval at all."""
         with self.tx() as db:
             row = self.approval(aid)
-            if row["state"] != "pending":
+            payload = {**row["payload"], "permission": permission}
+            if not db.execute(
+                "UPDATE approvals SET state='deciding', payload=? WHERE id=? AND state='pending'",
+                (json.dumps(payload), aid),
+            ).rowcount:
+                raise Conflict("Another device is answering this right now")
+        return self.approval(aid)
+
+    def release_approvals(self, aid: str | None = None, tried: dict | None = None) -> list[dict]:
+        """Hermes did not confirm the decision, so the question is open again, and no permission came from it."""
+        with self.tx() as db:
+            rows = self.all("SELECT * FROM approvals WHERE state='deciding' AND (?1 IS NULL OR id=?1)", aid)
+            for row in rows:
+                payload = {**row["payload"], "permission": None, "tried": tried}
+                db.execute(
+                    "UPDATE approvals SET state='pending', payload=? WHERE id=?",
+                    (json.dumps(payload), row["id"]),
+                )
+        return rows
+
+    def permissions(self, contexts: Iterable[str], now: float) -> list[dict]:
+        names = list(contexts)
+        marks = ",".join("?" * len(names))
+        return self.all(
+            f"SELECT * FROM approvals WHERE context IN ({marks}) AND state IN ('approved','deciding')"  # noqa: S608
+            " AND json_extract(payload, '$.permission.until')>? ORDER BY created_at",
+            *names,
+            now,
+        )
+
+    def end_permission(self, aid: str, by: str) -> dict:
+        with self.tx() as db:
+            row = self.approval(aid)
+            given = {**row["payload"]["permission"], "until": time.time(), "ended_by": by}
+            db.execute(
+                "UPDATE approvals SET payload=? WHERE id=?",
+                (json.dumps({**row["payload"], "permission": given}), aid),
+            )
+            self.emit(
+                row["context"],
+                "permission.ended",
+                {"approval_id": aid, "by": by},
+                conversation=row["conversation_id"],
+            )
+        return self.approval(aid)
+
+    def settle_approval(self, aid: str, state: str, by: str, **facts: Any) -> dict:
+        """Record the one decision. ``facts`` are kept with it, such as a note or a permission with its end."""
+        with self.tx() as db:
+            row = self.approval(aid)
+            if row["state"] not in ("pending", "deciding"):
                 raise Conflict(f"Already {row['state']}")
             db.execute(
-                "UPDATE approvals SET state=?, decided_by=?, decided_at=? WHERE id=?",
-                (state, by, time.time(), aid),
+                "UPDATE approvals SET state=?, decided_by=?, decided_at=?, payload=? WHERE id=?",
+                (state, by, time.time(), json.dumps({**row["payload"], **facts}), aid),
             )
             self.emit(
                 row["context"],
@@ -589,9 +654,8 @@ class Store:
         return self.approval(aid)
 
     def expire_approvals(self, kind: str, ref_prefix: str) -> None:
-        for row in self.all("SELECT * FROM approvals WHERE kind=? AND state='pending'", kind):
-            if row["ref"].startswith(ref_prefix):
-                self.settle_approval(row["id"], "expired", "system")
+        for row in self.open_approvals(kind, ref_prefix):
+            self.settle_approval(row["id"], "expired", "system")
 
     # -- browser logins -------------------------------------------------------------------------------
 

@@ -112,7 +112,7 @@ new tools and instructions.
 the official build without windows (about 105 MB, with a fixed checksum), because the full one needs access to all your
 programs. Hermes then opens websites, clicks and
 fills in forms in a browser of its own. It is signed in nowhere, starts empty, and reaches public websites only. Before it
-sends data for the first time in a conversation, for example a form, JARVIS asks you. You do not see this browser. To use
+sends data, for example a form, JARVIS asks you and names the website. You allow that one step, or this website for 30 minutes. You do not see this browser. To use
 another Chromium, set `JARVIS_CHROMIUM` to its path before you start JARVIS.
 
 ### Your programs and your screen
@@ -129,11 +129,28 @@ On macOS, also allow CuaDriver under System Settings, Privacy & Security, in "Ac
 Audio Recording". macOS may ask by itself when CuaDriver starts for the first time, also
 when you run `hermes computer-use doctor`.
 
-JARVIS asks once per conversation. After that it looks, clicks, types and, on macOS, opens programs and websites, for
-example "Open google.com in Safari on my screen". It asks again before it sends, buys, pays, deletes or publishes
+JARVIS asks first. "Approve once" means one step, and "Allow for 30 minutes" lets it look, click, type and, on macOS, open
+programs and websites in this conversation, for example "Open google.com in Safari on my screen". You can end that under
+Approvals. In any case it asks before it sends, buys, pays, deletes or publishes
 something, and in programs for passwords, settings and commands. It recognizes these by their names, so it can miss
 one: see the limits in [ARCHITECTURE.md](ARCHITECTURE.md#isolation). Only one context may use the screen, and a locked one
 cannot.
+
+To close all programs but a few for good, use the Bounded Mode of Hermes. Write a
+[capability manifest](https://cua.ai/docs/reference/cua-driver/permission-modes) and name it, then run
+`uv run jarvis hermes setup` and restart:
+
+```toml
+[contexts.private]
+computer_use = true
+computer_use_manifest = "/Users/you/jarvis-manifest.yaml"
+```
+
+The driver then refuses everything outside of the manifest, also after you approved it. The questions of JARVIS stay.
+`version: 3`, `expires_after` and `idle_timeout` are required, and after that time the programs stay closed until you restart
+Hermes. Hermes needs at least the tools `start_session`, `end_session`, `list_windows`, `list_apps`,
+`get_window_state` and `get_screen_size` to see a window, and `desktop: display: true` to list them. A program that the
+manifest does not name still cannot be seen or used. On macOS the manifest names programs by `bundle_id`.
 
 To try everything without an account, set `enabled = true` under `[workers.simulated]` and use
 `--worker simulated`. Such jobs are labelled "Simulated" everywhere.

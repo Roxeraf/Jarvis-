@@ -38,6 +38,8 @@ class Jarvis:
             workers or build_workers(config, self.clients),
             reviewers or build_reviewers(config),
         )
+        self.approvals = self.chat.approvals
+        self.approvals.engine = self.engine
         self.engine.runners["hermes-task"] = HermesTasks(self.engine, self.clients)
         self._voice_factory = voice_factory
         self._fish_key = read_secrets(config.home).get("fish_api_key", "")

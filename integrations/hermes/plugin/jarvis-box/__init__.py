@@ -28,7 +28,7 @@ from hermes_sdk.terminal import (
 )
 
 from . import screen
-from .browser import approve, asks_to_send, browse
+from .browser import asks_to_send, browse
 from .sandbox import Box, SandboxError, check, prefix
 
 plugin = Plugin()
@@ -38,6 +38,7 @@ CONVERSATION = re.compile(r":jarvis-(?:task-job_[0-9a-f]{16}-\d+-)?(conv_[0-9a-f
 JOB = re.compile(r":jarvis-(job_[0-9a-f]{16})-\d+$")
 JOB_TOOLS = {"terminal", "process_manage", "read_file", "write_file", "patch", "search_files", "todo_list"}
 JOB_TOOLS |= {"skills_list", "skill_view"}
+LONGEST_STEP = 6000
 KEEP = {"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "SHELL"}
 
 
@@ -154,7 +155,7 @@ def limit_jobs(ctx, event) -> ToolBlock | None:
 
 @plugin.on(tool.before_call)
 def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
-    """Programs of the person cannot be put into a box, so the person decides, once for each conversation."""
+    """Programs of the person cannot be put into a box, so the person decides: for one step, or for a short time."""
     if event.tool_name not in ("computer_use", "open_on_screen"):
         return None
     chat = _chat(event)
@@ -163,7 +164,10 @@ def ask_for_the_screen(ctx, event) -> ToolBlock | RequestApproval | None:
         return ToolBlock(
             "Programs on this computer can only be used in a conversation, not in the background"
         )
-    return None if screen.allowed(chat) else RequestApproval(screen.QUESTION, rule_key=f"screen:{chat}")
+    screen.remember(chat, event.args)
+    if screen.allowed(HOME / "box" / chat):
+        return None
+    return RequestApproval(screen.question(event.tool_name, dict(event.args)), rule_key=f"screen:{chat}")
 
 
 @plugin.tool(toolset="jarvis-screen", summary="Open a program or website in front of the person")
@@ -172,7 +176,7 @@ def open_on_screen(app: str = "", url: str = "") -> dict:
 
     `computer_use` only works with windows that are already open, so start here when the program is not running.
     `app` is the English name, such as "Safari" or "Notes". Without `app` a website opens in the usual browser. The
-    person is asked once per conversation. Afterwards look with `computer_use` before you say what is on the screen.
+    person is asked first. Afterwards look with `computer_use` before you say what is on the screen.
     """
     try:
         return {"opened": screen.open_now(app, url)}
@@ -182,21 +186,23 @@ def open_on_screen(app: str = "", url: str = "") -> dict:
 
 @plugin.on(tool.before_call)
 def ask_before_sending(ctx, event) -> ToolBlock | RequestApproval | None:
-    """Reading websites is free. The proxy of the browser sends data only after the person agreed once in the conversation."""
+    """Reading websites is free. The proxy of the browser sends data only to the websites that the running code names,
+    and the person agreed to each of them: for this step, or for a short time in this conversation."""
     if event.tool_name != "browser_exec" or not (chat := _chat(event)):
         return None
     code = str(event.args.get("code") or "")
-    if not (hosts := asks_to_send(chat, code)):
+    allowed = screen.permissions(HOME / "box" / chat)["send"]
+    if not (hosts := asks_to_send(code, allowed)):
         return None
     if any(TASK.search(name) for name in _names(event)):
         return ToolBlock(
             "Data can only be sent to a website in a conversation, where the person can be asked"
         )
-    shown = code if len(code) <= 1500 else code[:1500] + "\n[shortened]"
-    return RequestApproval(
-        f"Send data to {', '.join(hosts)}? \nIf you approve, Hermes may send data to any website in this chat. The step:\n{shown}",
-        rule_key=f"send:{chat}",
-    )
+    if len(code) > LONGEST_STEP:
+        return ToolBlock(
+            f"The person has to see the whole step. Keep code that sends data below {LONGEST_STEP} characters"
+        )
+    return RequestApproval(f"Send data to {', '.join(hosts)}?\nThe step:\n{code}", rule_key=f"send:{chat}")
 
 
 @plugin.on(approval.requested)
@@ -215,8 +221,6 @@ def run_tools(ctx: MiddlewareContext, event: ToolExecution, next_call: Next) -> 
         if not (chat := _chat(event)):
             return Return('{"error": "The browser is only available in a conversation"}')
         folder = Path(os.environ["JARVIS_FILES"]).resolve() / chat
-        approve(chat, event.args.get("code"))  # the call only gets here after the person agreed
+        # The call only gets here after the person agreed to every website that its code names.
         return Return(browse(chat, folder, dict(event.args), interrupted))
-    if event.tool_name in ("computer_use", "open_on_screen") and (chat := _chat(event)):
-        screen.allow(chat)  # the call only gets here after the person agreed
     return next_call()

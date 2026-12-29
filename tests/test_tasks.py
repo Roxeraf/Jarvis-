@@ -99,6 +99,24 @@ async def test_questions_wait_for_the_person(harness, hermes):
     assert done["summary"] == "not sent"
 
 
+async def test_a_question_that_hermes_withdraws_leaves_the_inbox(harness, hermes):
+    async def brain(body, run):
+        if "Research" not in body["input"]:
+            return "ok"
+        run["pending_controls"] = [{"prompt_id": "p1", "execution_generation": 1, "command": "send mail"}]
+        await asyncio.sleep(1.5)
+        run["pending_controls"] = []
+        await asyncio.sleep(60)
+
+    hermes.brain = brain
+    job = await start(harness)
+    assert (await harness.approval())["state"] == "pending"
+    while await harness.get("/approvals"):
+        await asyncio.sleep(0.05)
+    assert (await harness.get("/approvals/history"))[0]["state"] == "expired"
+    assert (await harness.get(f"/jobs/{job['id']}"))["state"] == "implementing"
+
+
 async def test_hermes_cannot_start_a_task_on_its_own(harness):
     async with harness.client(token="tool-private") as tool:
         body = {"session_id": "jarvis-task-x", "title": "t", "instructions": "i"}

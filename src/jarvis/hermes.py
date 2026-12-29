@@ -116,6 +116,14 @@ class HermesClient:
             json={"request_id": prompt_id, "execution_generation": generation, "choice": choice},
         )
 
+    async def skip_question(self, run_id: str, prompt_id: str, generation: int) -> dict:
+        """An empty answer is Hermes' documented way to leave a question of the model open."""
+        return await self._json(
+            "POST",
+            f"/v1/runs/{run_id}/clarify",
+            json={"request_id": prompt_id, "execution_generation": generation, "answer": ""},
+        )
+
     async def resolve_unknown(self, run: dict) -> dict:
         return await self._json(
             "POST",
