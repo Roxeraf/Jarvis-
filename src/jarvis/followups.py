@@ -155,7 +155,7 @@ class FollowUps:
                     raise Refused(
                         f"{active} follow-ups are waiting already. Remove one that is no longer needed"
                     )
-                await hermes_cli(
+                await self._create(
                     self.config.hermes_command,
                     self.config.contexts[context].hermes_home,
                     "cron", "create", f"--name={name}", f"--script={SCRIPT}", "--no-agent", "--deliver=local",
@@ -167,6 +167,13 @@ class FollowUps:
             raise HermesError("Hermes did not keep the follow-up")
         self.store.emit(context, "follow_up.added", found, conversation=conversation["id"])
         return found
+
+    @staticmethod
+    async def _create(*args, **options) -> None:
+        try:
+            await hermes_cli(*args, **options)
+        except TimeoutError as exc:
+            raise HermesError("Hermes took too long to plan the follow-up") from exc
 
     async def remove(self, context: str, fid: str) -> None:
         for job, cid, _ in await self._jobs(context):

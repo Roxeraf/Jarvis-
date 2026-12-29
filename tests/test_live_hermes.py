@@ -92,7 +92,9 @@ class Live:
             "--test", json.dumps([sys.executable, "-c", code]),
         )  # fmt: skip
         self.http = httpx.Client(
-            base_url=f"http://127.0.0.1:{self.port}/api/v1", headers={"Authorization": f"Bearer {token}"}
+            base_url=f"http://127.0.0.1:{self.port}/api/v1",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
         )
 
     def cli(self, *args: str) -> str:

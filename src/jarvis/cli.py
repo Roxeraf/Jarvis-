@@ -288,18 +288,19 @@ def cmd_hermes_setup(args: argparse.Namespace) -> None:
             soul.write_text(ours, "utf-8")
         elif soul.read_text("utf-8") != ours:
             print(f"  Kept your {soul}. Use --force to replace it with the JARVIS identity.")
-        for item in ("jarvis", "jarvis-box"):
+        parts = {
+            "jarvis": ("memory.py",),
+            "jarvis-box": ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"),
+        }
+        for item, modules in parts.items():
             plugin = context.hermes_home / "plugins" / item
             plugin.mkdir(parents=True, exist_ok=True)
-            for file in ("plugin.yaml", "__init__.py"):
+            for file in ("plugin.yaml", *modules, "__init__.py"):
                 shutil.copyfile(_assets() / "plugin" / item / file, plugin / file)
             _hermes(config, name, "plugins", "enable", item)
-        shutil.copyfile(_assets() / "plugin" / "jarvis" / "memory.py", plugin.parent / "jarvis" / "memory.py")
         (context.hermes_home / "scripts").mkdir(exist_ok=True)
         shutil.copyfile(_assets() / "scripts" / SCRIPT, context.hermes_home / "scripts" / SCRIPT)
         shutil.copyfile(Path(sandbox.__file__), plugin / "sandbox.py")
-        for file in ("browser.py", "browser_inside.py", "screen.py", "web_proxy.py"):
-            shutil.copyfile(_assets() / "plugin" / "jarvis-box" / file, plugin / file)
         # The shell, file and code tools of Hermes run in the sandbox of the jarvis-box plugin. Without that
         # plugin the backend does not exist, and Hermes refuses the tools instead of using this machine.
         settings = dict(HERMES_SETTINGS)

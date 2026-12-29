@@ -57,6 +57,28 @@ Hermes was a stand-in in these tests, unless the table says otherwise. The gatew
 Automatic checks find only a part of all barriers. Nobody has used the new client with a screen reader yet, and it ran in
 Chromium with the size of an iPhone, not in Safari on a real one.
 
+## Identity, memory and follow-ups
+
+Real Hermes 1.1.2 and the real fact store, on Linux, with a **scripted model** and an invented person
+(`tests/test_live_memory.py`), unless the table says otherwise. The scripted model writes down every request, so these tests show what a model
+gets to know. They do not show how well a real model follows its instructions.
+
+| Check | Evidence |
+| --- | --- |
+| The same identity in a new and a resumed conversation, after a change of the model, in a background task and in a coding job | `test_one_identity_everywhere` |
+| A correction replaces the old fact, and the next conversation gets the new one | `test_a_correction_replaces_the_old_fact` |
+| A question about something else brings none of the facts into the request, only the short core of the profile | `test_only_what_matters_reaches_a_conversation` |
+| A conversation of a project finds its earlier decision, and finds nothing for an unknown name | `test_a_new_task_finds_earlier_decisions_of_its_project` |
+| Private memory is not in the business context, and Hermes cannot open other profiles or the files | `test_contexts_do_not_know_each_other`, `test_only_the_clients_of_a_context_reach_its_memory` |
+| Reading, correcting and deleting, also after somebody else changed the entry. A deleted fact is gone from the database file | `test_the_person_sees_corrects_and_deletes`; in the browser `test_the_person_sees_corrects_and_deletes_memory` |
+| A background task cannot store a "permission" in facts, notes or skills | `test_nothing_but_the_person_changes_memory` |
+| A stored permission changes nothing: a job, and data for a website, still wait for the person | `test_a_remembered_permission_allows_nothing` |
+| A coding job gets neither profile nor facts | `test_a_coding_job_never_sees_personal_memory` |
+| A reminder returns once to its conversation, through the real scheduler of Hermes | `test_a_follow_up_comes_back_to_its_conversation` |
+| Limits, quiet hours and silent follow-ups | Stand-in for Hermes: `test_followups.py`, `test_a_silent_follow_up_leaves_no_trace` |
+| A call that ends does not stop a task, and a voice cannot approve more than before | Unchanged, `test_voice.py` |
+| No private file, no key and no private word in the repository | `test_no_private_file_is_tracked`, with a private word list for the last one |
+
 ## Attempts to break out
 
 `tests/test_sandbox.py` starts programs in a box that read gateway secrets, the database, Hermes keys and a file outside
@@ -117,8 +139,14 @@ The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live test
 passed, among them the two for the screen (one was skipped, because it needs the open internet), and 217 other tests
 passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
 
+After identity, memory and follow-ups, on Linux only: 28 live tests with real Hermes and a
+scripted model passed (3 skipped: two for the screen and one that needs the open internet), and 256 other tests passed, 24 of them in a browser.
+
 ## Not verified
 
+- Whether a real model keeps the character, stores the right things with the right origin, and stays silent when a follow-up finds
+  nothing. No real model has run with the new instructions yet.
+- Identity, memory and follow-ups on the Mac, and a spoken follow-up in a real call.
 - Background tasks and forms in the browser with a real model. Clicking in a real program on macOS.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
