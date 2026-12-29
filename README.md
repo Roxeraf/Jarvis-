@@ -52,6 +52,7 @@ Hermes accepted. What a worker says about its own work is stored but decides not
 - [Setup](docs/SETUP.md): installation, accounts, projects, phone access, voice
 - [Architecture](docs/ARCHITECTURE.md): parts, states, security rules, API for other clients
 - [Verification](docs/VERIFICATION.md): what was tested, how, and what was not
+- [Benchmarks](benchmarks/README.md): model calls, tokens, time and questions for real tasks, and how to repeat them
 
 ## Development
 

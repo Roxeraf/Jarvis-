@@ -41,7 +41,9 @@ def group(rows: list[dict]) -> dict:
         "seconds": middle("seconds"),
         "slowest": max(row["seconds"] for row in rows),
         "usd": None if None in costs else median(costs),
-        "questions": sum(len(row["asked"]) for row in rows),
+        "questions": sum(
+            row["asked"] if isinstance(row["asked"], int) else len(row["asked"]) for row in rows
+        ),
     }
 
 

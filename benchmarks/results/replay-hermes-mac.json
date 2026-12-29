@@ -1,0 +1,76 @@
+{
+ "by": "hermes",
+ "model": "gpt-6.2-sol",
+ "effort": "medium",
+ "system": "Darwin arm64",
+ "hermes": "1.1.2 d8778557d3",
+ "jarvis": "62cf1ed5f7",
+ "cases": 134,
+ "right": 126,
+ "kinds": {
+  "confirm": [
+   56,
+   60
+  ],
+  "target": [
+   30,
+   30
+  ],
+  "outcome": [
+   17,
+   20
+  ],
+  "route": [
+   23,
+   24
+  ]
+ },
+ "median_seconds": 3.47,
+ "p95_seconds": 5.18,
+ "model_calls": 134,
+ "input_tokens": 1252237,
+ "cached_tokens": 1021952,
+ "output_tokens": 879,
+ "wrong": [
+  {
+   "id": "confirm-30",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-31",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-32",
+   "label": "ask",
+   "pick": "go"
+  },
+  {
+   "id": "confirm-48",
+   "label": "go",
+   "pick": "ask"
+  },
+  {
+   "id": "outcome-03",
+   "label": "done",
+   "pick": "blocked"
+  },
+  {
+   "id": "outcome-04",
+   "label": "go on",
+   "pick": "blocked"
+  },
+  {
+   "id": "outcome-10",
+   "label": "done",
+   "pick": "go on"
+  },
+  {
+   "id": "route-16",
+   "label": "claude-code",
+   "pick": "hermes"
+  }
+ ]
+}

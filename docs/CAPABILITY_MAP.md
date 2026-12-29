@@ -18,6 +18,7 @@ older (0.19.0), so install Hermes from the commit.
 | Sandbox | Terminal backends from plugins (`HostSandbox`) | Yes. Hermes' own backends need Docker or a remote service |
 | Browser | `browser_exec` with Hermes' pinned Chromium, on macOS with the official build without windows | Yes, moved into a sandbox by the `jarvis-box` plugin. Hermes itself runs the Python of this tool unprotected |
 | Programs and screen | `computer_use` with `cua-driver` | Yes, for one context, off by default. Asked for one step or for 30 minutes, and always for serious steps. It cannot start programs, so the plugin adds `open_on_screen` |
+| Several steps in one call | One Python program for each `browser_exec`, `run_steps` and `program` of `computer_use` | Yes. A batch combines no approvals, Hermes asks for each step in it. Measured in [benchmarks](../benchmarks/README.md). On Linux it needs `xprop` and `xdotool` |
 | Limits per tool call | Plugin hook before each call | Coding jobs get file and terminal tools only |
 | Tool approvals | Runs API approvals | Yes, as decision cards. The gateway checks and limits every answer |
 | Hard limit for programs | Bounded Mode: `computer_use.permission_mode` with a capability manifest | Yes, optional per context with `computer_use_manifest` |
@@ -48,6 +49,7 @@ older (0.19.0), so install Hermes from the commit.
 | Workers on other computers | Planned. Projects have a `node` field that only accepts `local`. |
 | MCP servers | Hermes has them. Off, because each server brings its own rights. To be allowed one by one per context. |
 | Native automations (cron) | Hermes has them. Off, until a scheduled task has the same status, limits and approvals as a job. |
+| Fast decision models (TypeSafe Jev) | Hermes has community plugins for it. Off. Only an offline comparison is prepared, see [benchmarks](../benchmarks/README.md). If it is ever used, use such a plugin instead of own code. |
 | `execute_code` | Hermes has it. Off, because its scripts start in a temporary folder and lose files. `python3` in the terminal does the same work. |
 
 ## Why there is no fork

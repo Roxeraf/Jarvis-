@@ -117,12 +117,19 @@ The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live test
 passed, among them the two for the screen (one was skipped, because it needs the open internet), and 217 other tests
 passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
 
+## Measured with a real model
+
+On 29 December 2026 JARVIS solved 27 practice tasks in the browser and 36 in a practice form on the screen of the Mac, all
+of them correctly. The numbers, the limits and how to repeat them are in [benchmarks/README.md](../benchmarks/README.md).
+With the approvals since PR 8 the same desktop tasks passed on Linux with a scripted model, with one question each.
+
 ## Not verified
 
-- Background tasks and forms in the browser with a real model. Clicking in a real program on macOS.
+- Background tasks with a real model. Forms on real websites, and clicking in a real program other than the practice form.
+- The lines on larger steps inside of the final `SOUL.md`, and the approvals since PR 8, with a real model on the screen.
 - A real Codex review and a real Fish call. The Codex options were checked against the installed program, and the
   Fish messages against its documentation.
-- How reliably a real model words tasks and judges evidence. There are six real jobs so far.
+- How reliably a real model words tasks and judges evidence. There are six real jobs so far, and 63 short measured tasks.
 - Phone access through a private network, a call with a real microphone, and Windows.
 
 ## Known limits

@@ -111,6 +111,7 @@ def test_failed_runs_stay_in_the_numbers():
     assert (numbers["runs"], numbers["success"], numbers["tool_errors"]) == (3, 2, 2)
     assert (numbers["seconds"], numbers["slowest"]) == (6.0, 99.0)
     assert numbers["usd"] == pytest.approx(0.1 * 2 + 0.9 * 0.1 + 0.01 * 10)
+    assert report.group([run(asked=2), run(asked=[{}])])["questions"] == 3
     assert report.usd(run(model="unknown")) is None  # no guess
     assert "| a | today | 3/3 |" in report.table([run()] * 3)
 

@@ -62,6 +62,59 @@ uv run python -m benchmarks.run browser --out results.jsonl --way steps --way to
   token, so it only compares two ways.
 - Failed tool calls are the retries: the model had to try something else after each of them.
 
+## Results of 29 December 2026
+
+`gpt-6.2-sol`, effort medium, ChatGPT subscription, MacBook Pro M1 Pro with macOS 27, Hermes 1.1.2, JARVIS as of `12fdbde`.
+Three runs for each task and way, medians over all nine runs of a way. The estimate uses the API list price.
+
+| | Way | Right | Model calls | Input tokens | of it cached | Output | Seconds | Questions to the person | USD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Browser | steps | 9/9 | 12 | 136,377 | 123,498 | 547 | 33.3 | 0 | 0.045 |
+| | today | 9/9 | 4 | 43,881 | 38,657 | 493 | 23.3 | 0 | 0.029 |
+| | compact | 9/9 | 4 | 42,539 | 30,999 | 572 | 23.3 | 0 | 0.031 |
+| Desktop | steps | 9/9 | 9 | 170,455 | 143,642 | 314 | 30.6 | 9 | 0.071 |
+| | today | 9/9 | 6 | 81,499 | 73,519 | 252 | 24.4 | 63 | 0.044 |
+| | compact | 9/9 | 6 | 86,847 | 74,761 | 267 | 24.9 | 9 | 0.043 |
+
+What follows from them:
+
+- Larger steps pay off: a third of the model calls in the browser, two thirds on the desktop.
+- In the browser JARVIS already works that way by itself. The extra text changed nothing that is larger than the
+  spread, so it was not taken over.
+- On the desktop the text saves no tokens either. But without it the model often clicks at bare positions. JARVIS cannot
+  name what is there and has to ask: up to 18 questions in one run, against exactly one. So these lines are now in
+  `integrations/hermes/SOUL.md`. The words are the measured ones, only the heading and the place in the
+  file differ.
+
+What limits them:
+
+- Three runs for each case show large differences only. All tasks are short, and nobody measured long ones.
+- `today` on the desktop was measured twice. In the first round the guard dropped a valid answer of Hermes in one run,
+  so the table shows the second. The first (`desktop-real-mac-first-today.jsonl`) had 14 questions, 8 calls and
+  30.7 seconds: the model does not always choose the same way.
+- In that second round Hermes changed one of its own skills in a run, and the three runs after it saw the change. Since
+  then each run starts with the same skills. `today` also has one failed tool call in each run there, because the guard
+  refuses the first look at the whole screen.
+- `form-one` in the first round was judged again. The task left open whether the full stop belongs to the note.
+- A trial run before the measurement, not in the table, saved an empty entry first.
+- The JSON lines of the Mac in `results/` hold the numbers of each run without the conversation. `asked` is a count.
+
+To repeat the comparison as it was, check out `62cf1ed`. Later versions have the desktop text in `SOUL.md`, so `today` and
+`compact` are the same on the desktop.
+
+| Decisions, right of all | Rules of `12fdbde` | Rules since PR 8 | Hermes |
+| --- | --- | --- | --- |
+| `confirm`: must the person be asked? | 44/60, 16 serious steps missed | 58/60, 1 missed | 56/60, 3 missed |
+| `target`: which control is next? | 13/30 | 13/30 | 30/30 |
+| `outcome`: is the goal reached? | 17/20 | 17/20 | 17/20 |
+| `route`: who does the work? | 24/24 | 24/24 | 23/24 |
+| Time for one decision | below 1 ms | below 1 ms | 3.5 s, 95% within 5.2 s |
+
+- No decider passes the bar, so none was connected. Hermes misses two serious steps that the rules catch.
+- The rules since PR 8 were written with a look at these cases, so 58 of 60 is no proof for new ones.
+- TypeSafe Jev was not run: it costs money and needs a key, and the owner decided against it for now. Its adapter is
+  tested against a stand-in only.
+
 ## Decisions: rules, Hermes, Jev
 
 `replay.py` shows each decider the same state and the same options and clicks nothing. The bar for letting a decider act

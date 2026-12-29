@@ -50,6 +50,8 @@ class Stack:
             else self.home / "hermes" / "private"
         )
         self.env = {**os.environ, **setup.env, "JARVIS_HOME": str(self.home)}
+        # Profiles share the task board of their root. This one must not touch the real board.
+        self.env["HERMES_KANBAN_HOME"] = str(self.hermes_home)
         self.running: dict[str, subprocess.Popen] = {}
         self.port, self.hermes_port = free_port(), free_port()
         if self.home.exists() or self.hermes_home.exists():
@@ -100,8 +102,7 @@ class Stack:
         return done.stdout
 
     def start(self) -> None:
-        # Profiles share the task board of their root. This one must not take tasks from the real board.
-        env = {**self.env, "HERMES_HOME": str(self.hermes_home), "HERMES_KANBAN_HOME": str(self.hermes_home)}
+        env = {**self.env, "HERMES_HOME": str(self.hermes_home)}
         for name, argv, port in (
             ("hermes", [self.setup.hermes, "gateway"], self.hermes_port),
             ("jarvis", [sys.executable, "-m", "jarvis.cli", "serve"], self.port),
@@ -169,6 +170,9 @@ class Stack:
                 text_ = f"{question['title']}\n{question['detail']}"
                 yes = may_use_screen and (SCREEN_QUESTION in text_ or "Program: JarvisBench," in text_)
                 extra = {"digest": question["digest"]} if "digest" in question else {}
+                minutes = question.get("choices", {}).get("minutes")
+                if yes and minutes:  # allowed for a while, as a person would do for a whole task
+                    extra["minutes"] = minutes
                 self._call("POST", f"/approvals/{question['id']}", approve=yes, **extra)
                 asked.append({"question": text_[:300], "approved": yes})
             time.sleep(0.2)
