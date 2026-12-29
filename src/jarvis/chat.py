@@ -8,13 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import re
 import time
-from pathlib import Path
 
-from . import screen_rules
+from .approvals import Approvals
 from .config import Config
 from .hermes import TERMINAL_RUN, HermesClient, HermesError
 from .store import Conflict, Store
@@ -34,23 +32,12 @@ def split_verdict(reply: str) -> tuple[str | None, str | None]:
     return VERDICT.sub("", reply).strip() or None, found.pop().lower() if len(found) == 1 else None
 
 
-def _on_screen(step: str, file: Path) -> tuple[str, str, str]:
-    """Hermes asks about "click element #12". The jarvis-box plugin wrote down what that is, and where."""
-    try:
-        shown = json.loads(file.read_text("utf-8"))
-        file.unlink()  # it describes this one step
-        if shown["step"] == step:
-            return shown["named"], shown["app"], shown["window"]
-    except (OSError, ValueError, KeyError):
-        pass
-    return step, "", ""
-
-
 class ChatService:
     def __init__(self, config: Config, store: Store, clients: dict[str, HermesClient]):
         self.config = config
         self.store = store
         self.clients = clients
+        self.approvals = Approvals(config, store, clients)
         self._tasks: dict[str, asyncio.Task] = {}
         self._closing = False
         self.retry_delays = RETRY_DELAYS
@@ -232,7 +219,9 @@ class ChatService:
                     },
                 )
                 return
-            for control in run.get("pending_controls") or []:
+            controls = run.get("pending_controls") or []
+            self.approvals.reconcile(run_id, controls)
+            for control in controls:
                 if await self.surface(conversation, run_id, control):
                     delay = 0.3
             await asyncio.sleep(delay)
@@ -240,56 +229,10 @@ class ChatService:
 
     async def surface(self, conversation: dict, run_id: str, control: dict) -> bool:
         """Show a question of Hermes to the person. True means that the gateway answered it by itself."""
-        prompt = control.get("prompt_id") or control.get("request_id")
-        if not prompt or control.get("execution_generation") is None:
-            return False
-        body = control.get("payload") if isinstance(control.get("payload"), dict) else control
-        title = body.get("description") or "Hermes asks for permission"
-        detail = str(body.get("command") or body.get("question") or "")
-        if detail.endswith("(plugin approval rule)"):
-            title, _, detail = title.partition("\n")
-        payload = {"run_id": run_id, "prompt_id": prompt, "generation": control["execution_generation"]}
-        if detail.startswith("computer_use: "):
-            title = "Do this on your computer?"
-            box = self.config.contexts[conversation["context"]].hermes_home / "box" / conversation["id"]
-            step, app, window = _on_screen(detail.removeprefix("computer_use: "), box / "screen.json")
-            if self._may_use_computer(conversation["id"]) and not screen_rules.needs_person(
-                step, app, window
-            ):
-                with contextlib.suppress(HermesError):  # asked again with the next look at the run
-                    await self.clients[conversation["context"]].approve(
-                        run_id, prompt, control["execution_generation"], "once"
-                    )
-                    self.store.emit(
-                        conversation["context"],
-                        "computer.step",
-                        {"step": step, "app": app},
-                        conversation=conversation["id"],
-                    )
-                return True
-            detail = f"{step}\nProgram: {app}, window: {window}" if app else step
-        self.store.request_approval(
-            context=conversation["context"],
-            conversation_id=conversation["id"],
-            kind="hermes",
-            ref=f"{run_id}:{prompt}",
-            title=title,
-            detail=detail,
-            payload=payload,
-        )
-        return False
-
-    def _may_use_computer(self, conversation_id: str) -> bool:
-        return bool(
-            self.store.one(
-                "SELECT 1 FROM approvals WHERE conversation_id=? AND kind='hermes' AND title=? AND state='approved'",
-                conversation_id,
-                screen_rules.QUESTION,
-            )
-        )
+        return await self.approvals.ask(conversation, run_id, control)
 
     def _settle(self, mid: str, run_id: str, run: dict) -> None:
-        self.store.expire_approvals("hermes", f"{run_id}:")
+        self.approvals.reconcile(run_id, [])
         state = {"completed": "completed", "cancelled": "cancelled"}.get(run["status"], "failed")
         error = (
             None if state == "completed" else run.get("error") or f"Hermes ended this run as {run['status']}."
@@ -342,9 +285,3 @@ class ChatService:
             conversation=conversation["id"],
         )
         return message
-
-    async def answer_approval(self, approval: dict, approved: bool) -> None:
-        payload = approval["payload"]
-        await self.clients[approval["context"]].approve(
-            payload["run_id"], payload["prompt_id"], payload["generation"], "once" if approved else "deny"
-        )

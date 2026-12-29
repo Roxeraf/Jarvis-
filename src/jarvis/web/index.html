@@ -3,46 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#e8ebe6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121715" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eceef0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101316" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
 <title>JARVIS</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="styles.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 <main id="login" hidden>
   <form id="login-form">
+    <svg class="sign large" viewBox="0 0 24 32" aria-hidden="true"><path d="M16 12v10.500a6 6 0 0 1-6 6H7.500"/><circle cx="16" cy="4.500" r="2.600"/></svg>
     <h1>JARVIS</h1>
     <label for="token">Sign-in token</label>
     <input id="token" type="password" autocomplete="current-password" required minlength="20">
-    <p class="hint">Create one on your computer with <code>jarvis client add phone</code>.</p>
+    <p class="meta">Create one on your computer with <code>jarvis client add phone</code>.</p>
     <p class="problem" id="login-problem" role="alert"></p>
     <button class="primary">Sign in</button>
   </form>
 </main>
 <div id="app" hidden>
-  <header id="top">
-    <a class="mark" href="#/">JARVIS</a>
-    <div id="contexts" role="radiogroup" aria-label="Context"></div>
-    <a id="link" href="#/system"><span class="dot"></span><span id="link-text">Connecting</span></a>
-  </header>
-  <nav id="side" aria-label="Conversations">
-    <button id="new" class="quiet">New conversation</button>
-    <div id="projects"></div>
-    <h2>Conversations</h2>
-    <div id="conversations"></div>
-  </nav>
+  <nav id="side" aria-label="Conversations and projects"></nav>
+  <header id="top"></header>
   <main id="view" tabindex="-1"></main>
-  <aside id="now" aria-label="Current work"></aside>
-  <nav id="tabs" aria-label="Main">
-    <a href="#/" data-tab="talk">Talk</a>
-    <a href="#/history" data-tab="history">History</a>
-    <a href="#/work" data-tab="work">Work <span id="badge" hidden></span></a>
-    <a href="#/system" data-tab="system">System</a>
-  </nav>
+  <aside id="panel" aria-label="Activity"></aside>
+  <nav id="tabs" aria-label="Main"></nav>
 </div>
+<dialog id="drawer" aria-label="Conversations and projects"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="news" class="quiet-text" role="status" aria-live="polite"></div>
 </body>
 </html>

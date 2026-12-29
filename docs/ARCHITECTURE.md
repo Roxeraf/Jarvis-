@@ -15,11 +15,13 @@ Hermes is the only agent. The gateway decides nothing about content. It stores, 
 | --- | --- |
 | `chat.py`, `hermes.py` | Stored messages, delivered to the Runs API once |
 | `jobs.py`, `workspace.py`, `process.py` | Job states, isolated clones, child processes |
+| `approvals.py`, `screen_rules.py` | Questions to the person: risk, allowed answers, limits in time |
 | `sandbox.py` | Operating system isolation for workers, tests, git and Hermes' own shell |
 | `workers/` | Hermes, Claude Code, Codex, simulated |
 | `tasks.py` | Hermes' own work in the background |
 | `voice/` | `VoiceProvider`, simulated, Fish; the rules of a call |
 | `api.py` | HTTP, events, WebSocket, sign-in |
+| `web/` | The web client, plain JavaScript modules without a build step |
 | `integrations/hermes/` | `SOUL.md` and the Hermes plugin with six tools, and the terminal backend `jarvis-box` |
 
 ## Messages
@@ -62,6 +64,34 @@ nothing else takes over. Codex only reviews when a project or the person names i
 Coding jobs and tasks are rows of the same table with the same states, events, cancelling, guidance, retry and
 reports. A runner (`workers/base.py`) adds another kind of work. If a runner is not `repeatable`, an interrupted job
 ends as `needs_attention` instead of starting again. Before a Hermes run is started again, the earlier one is stopped.
+
+## Approvals
+
+Each question becomes a decision card. The gateway writes the card from facts that it holds itself: the exact action, the
+target, the context, what may happen, a cost if there is one, and the person's own request behind it. The model can add
+a reason, which the card marks as such. It names neither the risk nor the possible answers.
+
+| Level | Examples | Answers |
+| --- | --- | --- |
+| Low risk | A coding task in a separate clone, an ordinary step on the screen | Once |
+| Leaves this computer | Use of the screen, sending to a website, a message | Once; the first two also for 30 minutes |
+| Hard to undo | A purchase, deleting, replacing | Once, confirmed a second time |
+| Effect not known | A click that nobody can name, a command that Hermes stopped | Once |
+
+- An approval must carry the `digest` of the card. If the action changed since the person saw it, the answer is 409 and
+  nothing runs. Right before the gateway answers Hermes, it reads the question from Hermes again and compares it.
+- One question gets one decision. The gateway reserves it in the database before it answers Hermes, so a second device
+  gets 409. An answer that got lost on the way is never repeated, and gives no permission.
+- A question of a form that the gateway does not know is refused and stays visible in the history. Questions that Hermes
+  withdraws or that time out leave the inbox.
+- There is no lasting permission. Use of the screen, and sending to exactly the named websites and their subdomains, can
+  be allowed for 30 minutes in one conversation. Serious steps still ask. The person can end it at any time, and
+  the end also cuts a running upload.
+- The levels of steps on the screen come from words in the name of a button, the program and the window
+  (`screen_rules.py`). That is a help for the person, not a proof. What JARVIS does not recognize as harmless is asked.
+- Hermes' Bounded Mode can be added as a hard limit below all of this (`computer_use_manifest`, see
+  [SETUP.md](SETUP.md#your-programs-and-your-screen)). It belongs to the start of the screen driver and applies to the whole context, so it
+  cannot express "30 minutes in this conversation". It only takes rights away, and every question of JARVIS stays.
 
 Usage is counted by the account that answered, as Hermes reports it. The estimate of Claude Code counts as covered by a
 subscription, unless an API key was passed on purpose. Hermes gets no fallback provider.
@@ -113,13 +143,13 @@ Docker socket.
   box without a network. A small proxy outside passes on connections to public addresses, and refuses your computer and
   your home network. The browser is signed in nowhere and forgets everything when it closes.
 - Reading websites is free. A request that carries data (any method but GET, HEAD and OPTIONS, a body, a WebSocket) is
-  held back by the proxy until the person agrees once in the conversation. Hermes asks for it with a line
-  `# send: <website>` in its code. To see this for https, too, the proxy opens the encryption with a key that exists for
+  held back by the proxy until the person agrees, for this step or for 30 minutes. Hermes asks for it with a line
+  `# send: <website>` in its code, and only the websites named there may receive data. To see this for https, too, the proxy opens the encryption with a key that exists for
   that one browser only. No other program trusts the key, and the proxy checks the real certificates.
 - `computer_use` cannot run in a box, because it uses your real programs. It is off unless you turn it on for one
-  context, and never available to background tasks and coding jobs. You agree once per conversation. Hermes still asks
-  the gateway before each input, and no second model may answer (`approvals.mode: manual`). The gateway answers for
-  harmless steps by itself and writes them into the event log. It passes on to you what sends, buys, pays, deletes or
+  context, and never available to background tasks and coding jobs. You agree for one step, or for 30 minutes in this conversation. Hermes still asks
+  the gateway before each input, and no second model may answer (`approvals.mode: manual`). During the 30 minutes the
+  gateway answers for harmless steps by itself and writes them into the event log. It passes on to you what sends, buys, pays, deletes or
   publishes, clicks that nobody can name, and every step in programs for passwords, settings, commands and money, and on
   the page of JARVIS itself (`screen_rules.py`). To name a button, the plugin reads what Hermes knows about the window
   at that moment. Hermes has no interface for this. If the names are missing, you are asked.
@@ -131,11 +161,10 @@ Docker socket.
   not start Codex on macOS.
 
 Limits of the browser: Chromium runs without its own inner sandbox, because the box takes its place, so a website that breaks
-Chromium could read the files of that one conversation. An address can carry data, too, and the proxy does not hold back a page that Hermes opens. After you agreed, Hermes may
-send to any public website in that conversation.
+Chromium could read the files of that one conversation. An address can carry data, too, and the proxy does not hold back a page that Hermes opens.
 Limits of computer use: the gateway knows a step only by the name of the button, the program and the window. A misleading
 name, a picture without text, or the Return key in a web form can do something serious without a question. So a website
-that tricks Hermes could act in your browser with your sign-ins once you agreed in that conversation. Pictures of your
+that tricks Hermes could act in your browser with your sign-ins during the 30 minutes that you allowed. Pictures of your
 screen go to the provider of the chosen model.
 
 Limits: a box is not a virtual machine, and a flaw in the kernel would break it. On macOS a program that detaches itself on
@@ -148,9 +177,10 @@ and `launchctl` is blocked.
 ## Voice
 
 The provider supplies audio and transcripts; Hermes supplies every answer. Only a final, committed turn becomes a
-message. Fish marks turns that are not meant for the assistant as an aside, and those start nothing. A pending
-approval is accepted by voice only with a clear word such as "bestätigen" or "approve", after JARVIS has read
-out the task to the end. A plain "ja" is not enough. Interrupting stops the speech, not the task. Lost connections are opened again.
+message. Fish marks turns that are not meant for the assistant as an aside, and those start nothing. A coding
+task is approved by voice only with a clear word such as "bestätigen" or "approve", after JARVIS has read
+it out to the end. A plain "ja" is not enough. Every other question is only announced, and you decide on the card, because
+its exact text is made for reading. Interrupting stops the speech, not the task. Lost connections are opened again.
 
 ## API for other clients
 
@@ -167,7 +197,9 @@ Send `Authorization: Bearer <token>`. All paths start with `/api/v1`. The gatewa
 | `POST /tasks` | `{context, title, instructions, key}`. Work of Hermes itself, then seen under `/jobs` |
 | `POST /jobs/{id}/cancel`, `/steer`, `/retry` | Control a job |
 | `GET /evidence/{id}` | One full test output, diff or log |
-| `GET /approvals`, `POST /approvals/{id}` | `{approve: true}` |
+| `GET /approvals`, `GET /approvals/history` | Decision cards that wait, and the decided ones |
+| `POST /approvals/{id}` | `{approve, digest, minutes}`. `digest` from the card is needed to approve, `minutes` only as the card offers it |
+| `GET /permissions`, `POST /permissions/{id}/end` | What is allowed for a time right now, and the end of it |
 | `GET /events?after=<id>` | Server-sent events with replay |
 | `WS /voice?conversation_id=…` | Binary PCM16 at 24 kHz, JSON events |
 

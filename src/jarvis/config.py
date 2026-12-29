@@ -45,6 +45,7 @@ class Context:
     hermes_token_sha256: str = field(repr=False)
     locked: bool = False
     computer_use: bool = False  # see the screen and use the person's programs, with their approval
+    computer_use_manifest: Path | None = None  # Hermes' Bounded Mode: a hard limit below every approval
 
 
 @dataclass(frozen=True)
@@ -255,7 +256,15 @@ def load(home: Path | None = None) -> Config:
             hermes_token_sha256=hash_token(secrets[f"hermes_tool_token_{name}"]),
             locked=bool(item.get("locked", name == "business")),
             computer_use=bool(item.get("computer_use", False)),
+            computer_use_manifest=Path(item["computer_use_manifest"]).expanduser()
+            if item.get("computer_use_manifest")
+            else None,
         )
+        manifest = contexts[name].computer_use_manifest
+        if manifest and not (contexts[name].computer_use and manifest.is_absolute() and manifest.is_file()):
+            raise ConfigError(
+                f"Context {name}: computer_use_manifest needs computer_use = true and the full path of a file"
+            )
         if contexts[name].locked and contexts[name].computer_use:
             raise ConfigError(f"The {name} context is locked, so it cannot use the programs on this computer")
     if not contexts:

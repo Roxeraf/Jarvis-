@@ -110,8 +110,8 @@ async def test_hermes_starts_one_approved_job_for_one_request(harness):
     (approval,) = await harness.get("/approvals")
     assert approval["ref"] == jid and approval["detail"] == "Add a file"
     assert (await tool.post(f"/api/v1/approvals/{approval['id']}", json={"approve": True})).status_code == 401
-    await harness.post(f"/approvals/{approval['id']}", approve=True)
-    await harness.post(f"/approvals/{approval['id']}", 409, approve=True)
+    await harness.approve(approval)
+    await harness.approve(approval, 409)
     done = await harness.until(f"/jobs/{jid}", DONE)
     assert done["state"] == "succeeded"
     assert seen[-1] == 403 and len(await harness.get("/jobs")) == 1
@@ -168,7 +168,10 @@ async def test_harmless_steps_on_the_screen_are_asked_once(harness):
     async def brain(body, run):
         cid = harness.jarvis.store.one("SELECT id FROM conversations")["id"]
         said = []
-        rule = {"description": screen_rules.QUESTION + "\nMore", "command": "x (plugin approval rule)"}
+        rule = {
+            "description": screen_rules.QUESTION + "\nThe step: look at the screen",
+            "command": "<computer_use> (plugin approval rule)",
+        }
         steps = [
             ("click Search (button)", None),
             ("", rule),
@@ -194,7 +197,7 @@ async def test_harmless_steps_on_the_screen_are_asked_once(harness):
     while len(seen) < 3:
         for waiting in await harness.get("/approvals"):
             seen.append(waiting["title"] + "|" + waiting["detail"])
-            await harness.post(f"/approvals/{waiting['id']}", approve=True)
+            await harness.approve(waiting, minutes=waiting["choices"]["minutes"])
         await asyncio.sleep(0.05)
     assert (await harness.reply(cid))["reply"] == "once once once once"
     # Before the person agreed even a harmless step is a question, and afterwards only the serious one.

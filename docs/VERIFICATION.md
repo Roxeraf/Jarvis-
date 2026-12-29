@@ -1,6 +1,6 @@
 # Verification
 
-State of 29 December 2026 for v0.2, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
+State of 29 December 2026 for v0.2 and the redesign that followed, with Hermes Agent 1.1.2 (`d8778557`). Linux means a container with Python 3.14 and
 bubblewrap. Mac means macOS 27 on Apple silicon with Seatbelt.
 
 Four words are used strictly:
@@ -30,13 +30,32 @@ Four words are used strictly:
 | --- | --- | --- |
 | Hermes opens pages, clicks and saves files with its browser | Real Hermes, real Chromium, scripted model, Linux and macOS | `test_the_browser_works_in_a_box_and_only_reaches_websites` |
 | The browser and its Python see no keys, no gateway, no home network | **Hostile program** through the same test, and rules | the same, `test_browser.py` |
-| Hermes sees and uses the screen only after the person agreed | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_the_person_agrees_once_before_programs_are_used` |
+| Hermes sees and uses the screen only after the person agreed | Real Hermes, real `cua-driver`, scripted model, Linux with a virtual display | `test_the_person_agrees_before_programs_are_used` |
+| Bounded Mode keeps a program closed that the person allowed | The same. A window of a listed program is seen, one of another program is refused | `test_bounded_mode_holds_below_an_approval` |
 | Serious steps are asked, harmless ones are not | Rules with examples in English and German, not a proof | `test_browser.py`, `test_chat.py` |
 | Hermes reads a website in its browser and saves a screenshot | **Real model**, Mac | By hand: the version on python.org was right, 1 minute |
 | Hermes sees the windows and types after approval on macOS | **Real model**, Mac | By hand. It could not start Safari, which led to `open_on_screen` |
 | Data leaves the browser only after the person agreed | **Hostile requests** against the real proxy, local website; the question with real Hermes, scripted model | `test_browser.py`, the live browser test |
 | `open_on_screen` takes only programs and websites | Rules; and by hand, it opened Safari with a website on the Mac | `test_browser.py` |
 | The proxy checks certificates and holds back a POST on the open internet | By hand on the Mac | Four false certificates and two POST requests refused, three large pages fine |
+
+## Approvals and the web client
+
+Hermes was a stand-in in these tests, unless the table says otherwise. The gateway, its database, HTTP and Chromium were real.
+
+| Check | Evidence |
+| --- | --- |
+| Approve once, decline and 30 minutes, from the tap to what Hermes is told; ending a permission early | `test_web.py`, `test_approvals.py`; with real Hermes and a scripted model `test_live_hermes.py` |
+| An action that changed is not approved, by a stale page or a quick second tap | `test_an_action_that_changed_must_be_read_again`, `test_approvals.py` |
+| Two devices that answer in the same moment make one decision, and Hermes gets one answer | `test_two_devices_make_one_decision` |
+| Unknown and withdrawn questions, a lost answer, a restart in the middle of a decision | `test_approvals.py`, `test_tasks.py` |
+| Another context is shown as a number only, and a device without rights to it learns nothing | `test_contexts_stay_apart` |
+| The page catches up after a lost connection and a restart of the gateway | `test_the_page_catches_up_after_a_lost_connection` |
+| No findings of axe-core (WCAG 2.2 AA and best practices) on 8 views and the sign-in, in light and dark, on a phone and on a desktop; nothing wider than the screen; targets of 40 pixels or more on the phone | `test_every_view_is_accessible_and_fits` |
+| A decision with the keyboard alone, with a visible focus | `test_the_keyboard_alone_is_enough` |
+
+Automatic checks find only a part of all barriers. Nobody has used the new client with a screen reader yet, and it ran in
+Chromium with the size of an iPhone, not in Safari on a real one.
 
 ## Attempts to break out
 
@@ -93,6 +112,10 @@ On the Mac, commit `70beb83` could not open any https website: Hermes replaces P
 connections while its gateway runs, and the tests before had not loaded a real https website inside of it. The version
 was taken back there. With the fix, Wikipedia, python.org and a news page loaded inside of the real gateway on the Mac
 in 1 to 2 seconds each, an expired certificate was refused, and a form was held back (scripted model). `JARVIS_TEST_INTERNET=1` adds a live test for it, which needs the internet.
+
+The table belongs to v0.2. After the redesign, on Linux only: 17 of 18 live tests with real Hermes and a scripted model
+passed, among them the two for the screen (one was skipped, because it needs the open internet), and 206 other tests
+passed, 20 of them in a browser. The new client and the new plugin have not run on the Mac yet.
 
 ## Not verified
 

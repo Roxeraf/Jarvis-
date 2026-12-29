@@ -129,14 +129,15 @@ class HermesWorker:
             if (await client.run(run_id)).get("status") not in TERMINAL_RUN:
                 await client.stop(run_id)
 
-    async def deny(self, client: HermesClient, run_id: str, control: dict) -> None:
+    async def deny(self, client: HermesClient, run_id: str, controls: list[dict]) -> None:
         """Nobody is asked in the middle of a coding job. What needs a question is outside of its limits."""
-        prompt = control.get("prompt_id") or control.get("request_id")
-        if prompt and control.get("execution_generation") is not None:
-            await client.approve(run_id, prompt, control["execution_generation"], "deny")
+        for control in controls:
+            prompt = control.get("prompt_id") or control.get("request_id")
+            if prompt and control.get("execution_generation") is not None:
+                await client.approve(run_id, prompt, control["execution_generation"], "deny")
 
     async def follow(self, client: HermesClient, run_id: str, job: Followed, log: Output, ask=None) -> dict:
-        """Wait for the end of a run. ``ask`` gets the questions of Hermes, which are refused without it."""
+        """Wait for the end of a run. ``ask`` gets the open questions of Hermes each time, and without it they are refused."""
         ask = ask or self.deny
 
         async def listen() -> None:
@@ -155,8 +156,7 @@ class HermesWorker:
                     return {"status": "interrupted", "error": "Hermes restarted during the job"}
                 if run.get("status") in TERMINAL_RUN:
                     return run
-                for control in run.get("pending_controls") or []:
-                    await ask(client, run_id, control)
+                await ask(client, run_id, run.get("pending_controls") or [])
                 for steer in job.take_steers():
                     await client.steer(run_id, steer["text"])
                     job.steer_delivered(steer["id"])

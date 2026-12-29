@@ -51,18 +51,26 @@ _HARMLESS_KEYS = re.compile(
 _FILES = re.compile(r"finder|photos|fotos", re.I)  # here the delete key deletes a whole file
 
 
+def talks(app: str, window: str) -> bool:
+    return bool(_TALKS.search(f"{app}\n{window}"))
+
+
+def guarded(app: str, window: str) -> bool:
+    return bool(_GUARDED_APP.search(app) or _GUARDED_WINDOW.search(window))
+
+
 def needs_person(step: str, app: str, window: str) -> bool:
     """`step` is what Hermes wants to do, with the name of the button instead of its number."""
     # macOS may write an umlaut as two characters.
     step, app, window = (unicodedata.normalize("NFC", text) for text in (step, app, window))
     if step.startswith(_LOOKING):
         return False
-    if not app or _GUARDED_APP.search(app) or _GUARDED_WINDOW.search(window):
+    if not app or guarded(app, window):
         return True
     step = re.sub(r" \[FOREGROUND[^\]]*\]$", "", step)
     if step.startswith("set_value"):
         return False
-    talks = bool(_TALKS.search(f"{app}\n{window}"))
+    talking = talks(app, window)
     if _CLICK.match(step):
         # Without a name nobody can tell what a click does: a bare position, an unknown number, a picture.
         unnamed = re.search(
@@ -73,10 +81,10 @@ def needs_person(step: str, app: str, window: str) -> bool:
         return bool(unnamed or _SERIOUS.search(step.split("click ", 1)[1]))
     if step.startswith("type "):
         # Hermes shortens long texts, so a line break further back would not be visible here.
-        return talks and ("\\n" in step or "\\r" in step or step.endswith("..."))
+        return talking and ("\\n" in step or "\\r" in step or step.endswith("..."))
     if keys := re.fullmatch(r"key ['\"](.*)['\"]", step):
         pressed = keys[1].replace(" ", "")
-        if talks:
+        if talking:
             return not _HARMLESS_KEYS.fullmatch(pressed)
         if _FILES.search(app) and re.search("delete|backspace", pressed, re.I):
             return True

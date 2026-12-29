@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -172,7 +173,7 @@ def test_request_job_and_evidence(live):
     [job] = live.get("/jobs")
     assert job["state"] == "awaiting_approval" and job["conversation_id"] == cid
     [approval] = live.get("/approvals")
-    live.post(f"/approvals/{approval['id']}", approve=True)
+    live.post(f"/approvals/{approval['id']}", approve=True, digest=approval["digest"])
     job = live.finished(job["id"])
     assert (job["state"], job["verdict"], job["tests_passed"], job["simulated"]) == (
         "succeeded", "accept", True, True,
@@ -295,7 +296,7 @@ def test_the_browser_reads_real_websites_and_holds_back_data(live):
 
 
 @pytest.mark.skipif(not SCREEN, reason="set JARVIS_TEST_SCREEN to a display")
-def test_the_person_agrees_once_before_programs_are_used(live):
+def test_the_person_agrees_before_programs_are_used(live):
     window = subprocess.Popen(
         ["xterm", "-class", "Notes", "-title", "Letter", "-e", "cat"], env={**os.environ, "DISPLAY": SCREEN}
     )
@@ -311,7 +312,8 @@ def test_the_person_agrees_once_before_programs_are_used(live):
             for title in titles:
                 [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
                 assert title in question["title"] + question["detail"], question
-                live.post(f"/approvals/{question['id']}", approve=bool(approve))
+                extra = {"digest": question["digest"], "minutes": question["choices"]["minutes"]}
+                live.post(f"/approvals/{question['id']}", approve=bool(approve), **(extra if approve else {}))
             return live.answer(cid, sent["id"])
 
         question = "May JARVIS use your computer"
@@ -331,6 +333,65 @@ def test_the_person_agrees_once_before_programs_are_used(live):
         assert not live.get("/approvals")
     finally:
         window.kill()
+
+
+@pytest.mark.skipif(
+    not SCREEN or sys.platform != "linux", reason="set JARVIS_TEST_SCREEN to a display on Linux"
+)
+def test_bounded_mode_holds_below_an_approval(live, tmp_path):
+    """The person allows everything, and Hermes' own Bounded Mode still keeps the other program closed."""
+    other = tmp_path / "other-xterm"
+    shutil.copy(shutil.which("xterm"), other)
+    manifest = tmp_path / "manifest.yaml"
+    tools = "start_session end_session list_windows list_apps get_window_state type_text press_key get_screen_size"
+    manifest.write_text(
+        "version: 3\nexpires_after: 1h\nidle_timeout: 30m\nallow:\n  tools:\n"
+        + "".join(f"    - {tool}\n" for tool in tools.split())
+        + f"resources:\n  apps:\n    - executable: {os.path.realpath(shutil.which('xterm'))}\n      windows: all\n"
+        + "  desktop:\n    display: true\n"
+    )
+    config, env = live.home / "config.toml", {**os.environ, "DISPLAY": SCREEN}
+    before = config.read_text()
+    config.write_text(
+        before.replace("computer_use = true", f'computer_use = true\ncomputer_use_manifest = "{manifest}"')
+    )
+    windows = []
+    try:
+        for name in ("hermes", "jarvis"):
+            live.stop(name)
+        live.cli("hermes", "setup")
+        for name in ("hermes", "jarvis"):
+            live.start(name)
+        assert live.get("/status")["computer_use"]["private"] == "bounded"
+        cid = live.post("/conversations", context="private")["id"]
+        seen = {}
+        for title, program in (("Listed", shutil.which("xterm")), ("Unlisted", str(other))):
+            windows.append(
+                subprocess.Popen([program, "-class", title, "-title", title, "-e", "cat"], env=env)
+            )
+            time.sleep(1)
+            sent = live.post(
+                f"/conversations/{cid}/messages",
+                text=use("computer_use", action="capture", app=title),
+                key=title * 2,
+            )
+            if not seen:
+                [question] = wait(lambda: live.get("/approvals"), 60, "Hermes asks")
+                assert "Bounded Mode" in " ".join(question["consequences"])
+                live.post(f"/approvals/{question['id']}", approve=True, digest=question["digest"], minutes=30)
+            seen[title] = live.answer(cid, sent["id"])
+        assert "Listed" in seen["Listed"] and "error" not in seen["Listed"], seen["Listed"]
+        assert "outside the capability manifest" in seen["Unlisted"], seen["Unlisted"]
+        assert not live.get("/approvals")  # it was Hermes that refused, not a missing answer
+    finally:
+        for window in windows:
+            window.kill()
+        for name in ("hermes", "jarvis"):
+            live.stop(name)
+        config.write_text(before)
+        live.cli("hermes", "setup")
+        for name in ("hermes", "jarvis"):
+            live.start(name)
 
 
 def test_hermes_cannot_leave_its_folder(live, tmp_path):

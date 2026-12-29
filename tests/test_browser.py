@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import importlib.util
+import json
 import socket
 import ssl
 import sys
@@ -18,7 +19,7 @@ import pytest
 import truststore
 
 from jarvis import screen_rules
-from jarvis.chat import _on_screen
+from jarvis.approvals import _on_screen
 
 PLUGIN = Path(__file__).parents[1] / "integrations" / "hermes" / "plugin" / "jarvis-box"
 
@@ -74,7 +75,7 @@ class Through:
             web_proxy, "website", lambda: ssl.create_default_context(cadata=self.website.pem.decode())
         )
         self.path = f"{folder}/p"
-        self.proxy = web_proxy.WebProxy(Path(self.path), folder, lambda: self.approved)
+        self.proxy = web_proxy.WebProxy(Path(self.path), folder, lambda _: self.approved)
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self) -> None:
@@ -205,7 +206,7 @@ def test_a_silent_website_does_not_block_the_others(through, monkeypatch, tmp_pa
     )
     through.proxy.close()
     through.path += "2"
-    through.proxy = web_proxy.WebProxy(Path(through.path), tmp_path, lambda: False)
+    through.proxy = web_proxy.WebProxy(Path(through.path), tmp_path, lambda _: False)
     get = b"GET / HTTP/1.1\r\n\r\n"
     waiting = threading.Thread(target=through.send, args=[get], kwargs={"tls": "silent.example"})
     waiting.start()
@@ -225,10 +226,60 @@ def test_a_false_website_is_refused(through):
 
 def test_hermes_names_the_websites_that_it_sends_to():
     code = "# send: Forms.Example.org\nprint('# send: not.this.one')\n  # send: nor.this.one\n"
-    assert browser.asks_to_send("a", code) == ["forms.example.org"]
-    browser.approve("a", code)
-    assert browser.asks_to_send("a", code) == []
-    assert browser.asks_to_send("b", code) == ["forms.example.org"]
+    later, over = time.time() + 60, time.time() - 1
+    assert browser.asks_to_send(code, {}) == ["forms.example.org"]
+    assert browser.asks_to_send(code, {"forms.example.org": later}) == []
+    assert browser.asks_to_send(code, {"example.org": later}) == []
+    assert browser.asks_to_send(code, {"forms.example.org": over}) == ["forms.example.org"]
+    assert browser.asks_to_send(code, {"ample.org": later, "a.forms.example.org": later}) == [
+        "forms.example.org"
+    ]
+
+
+def test_data_only_goes_to_the_websites_of_the_running_step():
+    box = browser.Browser.__new__(browser.Browser)
+    box.sending, seen = [], []
+
+    def step(code, timeout, stopped):
+        seen.append(
+            [box.may_send(h) for h in ("api.example.org", "EXAMPLE.org", "badexample.org", "other.net")]
+        )
+
+    box._run = step
+    assert not box.may_send("example.org")
+    box.run("# send: example.org\nprint(1)", 5, lambda: False)
+    assert seen == [[True, True, False, False]]
+    assert not box.may_send("example.org")  # the step is over, whatever the page still tries
+
+
+def test_permissions_come_from_a_file_that_only_the_gateway_writes(tmp_path):
+    assert screen.permissions(tmp_path) == {"screen": 0.0, "send": {}} and not screen.allowed(tmp_path)
+    file = tmp_path / "permissions.json"
+    for broken in ("", "[]", '{"screen": "x", "send": {}}', '{"screen": 1}', '{"screen": 1, "send": []}'):
+        file.write_text(broken)
+        assert not screen.allowed(tmp_path)
+    file.write_text(json.dumps({"screen": time.time() - 1, "send": {}}))
+    assert not screen.allowed(tmp_path)
+    file.write_text(json.dumps({"screen": time.time() + 9, "send": {}}))
+    assert screen.allowed(tmp_path)
+
+
+def test_the_person_sees_the_whole_text():
+    long = "Dear Anna, " + "please read all of this. " * 5
+    shown = f"type {long[:60]!r}..."
+    screen.remember("a", {"action": "run_steps", "steps": [{"action": "type", "text": long}]})
+    assert screen.in_full("a", shown) == f"type {long!r}"
+    assert screen.in_full("b", shown) == shown
+    screen.remember("a", {"steps": [{"text": long}, {"text": long + "and one word more"}]})
+    assert screen.in_full("a", shown) == shown  # two texts begin like this, so the question stays open
+    screen.remember("a", {"action": "set_value", "value": "42"})
+    assert screen.in_full("a", "set_value") == "set_value '42'"
+
+
+def test_the_first_question_names_the_step():
+    asked = screen.question("computer_use", {"action": "click", "coordinate": [5, 6]})
+    assert asked == screen.QUESTION + '\nThe step: click {"coordinate": [5, 6]}'
+    assert screen.question("computer_use", {"action": "capture"}).endswith("The step: look at the screen")
 
 
 def test_what_a_step_means_comes_from_hermes_itself(tmp_path, monkeypatch):
