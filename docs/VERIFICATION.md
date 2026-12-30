@@ -147,6 +147,12 @@ there with the real model: an https page in JARVIS' browser, recalling, correcti
 card for the screen and one for a form (both declined), and the pages of the client in Chromium. Safari, a real phone and
 the end of a 30-minute permission were not checked.
 
+On 30 December 2026 JARVIS became a background service there. launchd brought it back 27 seconds after `jarvis up` or one
+Hermes gateway was killed shortly after its start, and 5 seconds after a kill later on, always with one set of processes
+and the same conversations and memory. Loading the service again, which is what macOS does at login, took 3 seconds. Under
+launchd the real model read an https page in the browser, a card for the screen appeared (declined), and Claude
+Code was signed in. A real restart, waking from sleep and an approved step on the screen were not checked under the service.
+
 ## Measured with a real model
 
 On 29 December 2026 JARVIS solved 27 practice tasks in the browser and 36 in a practice form on the screen of the Mac, all
