@@ -125,7 +125,7 @@ test_network = "loopback"        # none (default), loopback or full
 setup_network = "full"           # default, for downloading dependencies
 ```
 
-A worker can change test files, so read a branch before you merge it. Restart `jarvis up` after changing projects.
+A worker can change test files, so read a branch before you merge it. Restart JARVIS after changing projects.
 
 ## The business context
 
@@ -197,6 +197,22 @@ uv run jarvis up
 
 This starts both Hermes gateways and JARVIS, and stops them together on Ctrl+C. Logs are in `~/.jarvis/logs`.
 `uv run jarvis doctor` checks every connection.
+
+### In the background, on macOS
+
+```sh
+uv run jarvis service install
+```
+
+JARVIS then runs without a terminal, starts at every login and comes back within about 30 seconds if it stops. Run the
+same command again to restart it, after an update or a change in `config.toml`. `service status` shows whether it
+runs, and `service remove` switches it off. Stop a `jarvis up` that you started by hand first.
+
+- It starts when you sign in to the Mac, not before, and does nothing while the Mac sleeps.
+- The service gets the `PATH` of the terminal in which you installed it. Install it again if `claude` or `hermes` moves.
+  It gets no API keys from there.
+- The service is the file `~/Library/LaunchAgents/local.jarvis.plist`. It is separate from the service that Hermes can
+  install for its own gateway, and leaves that alone.
 
 ## Phone access
 

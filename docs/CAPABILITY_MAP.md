@@ -48,6 +48,7 @@ older (0.19.0), so install Hermes from the commit.
 | See, correct and delete memory in an app | Hermes has this in its own terminal and desktop views, but not in the API server | One plugin command, used by `jarvis memory` and the page "Memory" |
 | A reminder in the right conversation | The API server cannot receive the result of a scheduled job | `followups.py` reads the Jobs API and writes into the conversation |
 | Limits for speaking first | Not in the scheduler | Quiet hours, a daily limit and an end, kept by the gateway |
+| Start at login | `hermes gateway install`, for one gateway and without JARVIS | One launchd service for `jarvis up` on macOS (`jarvis service`) |
 
 ## Not supported yet
 

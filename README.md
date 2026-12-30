@@ -31,6 +31,7 @@ uv run jarvis project add ~/code/sandbox --context private --test "npm test"
 # 5. Check and start
 uv run jarvis up                    # keeps running; open http://127.0.0.1:8787
 uv run jarvis doctor                # in a second terminal
+uv run jarvis service install       # instead of `up`, on macOS: in the background, from every login on
 ```
 
 ## What happens to a request
