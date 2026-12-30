@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox
+from . import HERMES_COMMIT, HERMES_VERSION, __version__, sandbox, service
 from .config import SLUG, Config, ConfigError, hash_token, jarvis_home, load
 from .followups import SCRIPT
 from .hermes import HermesError
@@ -524,6 +524,8 @@ def cmd_serve(_: argparse.Namespace) -> None:
 def cmd_up(_: argparse.Namespace) -> None:
     """Run every Hermes gateway and JARVIS together until Ctrl+C. Logs go to $JARVIS_HOME/logs."""
     config = load()
+    if service.running(config):  # before a second Hermes starts on the same files
+        raise ConfigError(f"Something already runs at {config.host}:{config.port}, probably JARVIS itself.")
     logs = config.home / "logs"
     logs.mkdir(exist_ok=True)
     children: list[tuple[str, subprocess.Popen]] = []
@@ -562,6 +564,20 @@ def cmd_up(_: argparse.Namespace) -> None:
                 child.wait(30)
             except subprocess.TimeoutExpired:
                 child.kill()
+
+
+def cmd_service(args: argparse.Namespace) -> None:
+    config = load()
+    if args.action == "install":
+        service.install(config)
+        print(
+            f"JARVIS runs in the background at http://{config.host}:{config.port} and starts at every login."
+        )
+    elif args.action == "remove":
+        service.remove(config)
+        print("The service is stopped and removed. `jarvis up` starts JARVIS by hand.")
+    else:
+        print(f"Background service: {service.status(config)}")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -634,6 +650,13 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("doctor", help="check every connection").set_defaults(run=cmd_doctor)
     commands.add_parser("serve", help="start only the JARVIS gateway").set_defaults(run=cmd_serve)
     commands.add_parser("up", help="start Hermes for every context and JARVIS").set_defaults(run=cmd_up)
+    background = commands.add_parser("service", help="keep JARVIS running in the background (macOS)")
+    background.add_argument(
+        "action",
+        choices=("install", "remove", "status"),
+        help="install also restarts it, after an update or a change in config.toml",
+    )
+    background.set_defaults(run=cmd_service)
     return root
 
 
